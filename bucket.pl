@@ -366,12 +366,15 @@ sub irc_on_public {
 
     # flood protection
     if ( not $operator and $addressed ) {
-        $stats{last_talk}{$chl}{$bag{who}}{when} = time;
-        if ( $stats{last_talk}{$chl}{$bag{who}}{count}++ > 20
-            and time - $stats{last_talk}{$chl}{$bag{who}}{when} <
-            &config("user_activity_timeout") )
-        {
-            if ( $stats{last_talk}{$chl}{$bag{who}}{count} == 21 ) {
+        my $entry = $stats{last_talk}{$chl}{$bag{who}} ||=
+          { count => 0, when => time };
+        my $elapsed = time - ( $entry->{when} || 0 );
+        if ( $elapsed >= &config("user_activity_timeout") ) {
+            $entry->{count} = 0;
+        }
+        $entry->{when} = time;
+        if ( ++$entry->{count} > 20 ) {
+            if ( $entry->{count} == 21 ) {
                 Report "Ignoring $bag{who} who is flooding in $chl.";
                 &say( $chl =>
                       "$bag{who}, I'm a bit busy now, try again in 5 minutes?"
@@ -2827,7 +2830,7 @@ sub clear_cache {
     foreach my $chl ( keys %{$stats{last_talk}} ) {
         foreach my $user ( keys %{$stats{last_talk}{$chl}} ) {
             if ( not $stats{last_talk}{$chl}{$user}{when}
-                or $stats{last_talk}{$chl}{$user}{when} >
+                or time - $stats{last_talk}{$chl}{$user}{when} >
                 &config("user_activity_timeout") )
             {
                 if ( $stats{last_talk}{$chl}{$user}{count} > 20 ) {
