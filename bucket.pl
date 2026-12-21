@@ -33,6 +33,7 @@ use Data::Dumper;
 use Fcntl qw/:seek/;
 use Cwd qw/abs_path/;
 use File::Basename qw/dirname/;
+use Symbol qw/delete_package/;
 use HTML::Entities;
 use URI::Escape;
 $Data::Dumper::Indent = 1;
@@ -84,6 +85,7 @@ my @inventory;
 my @random_items;
 my %replacables;
 my %plugin_signals;
+my %plugin_config_keys;
 my @registered_commands;
 
 my %config_keys = (
@@ -3959,25 +3961,28 @@ sub open_log {
 sub load_plugin {
     my $name = shift;
 
-    unless ( &config("plugin_dir") ) {
+    my $plugin_dir = &config("plugin_dir");
+    unless ( defined $plugin_dir and length $plugin_dir ) {
         Log("Plugin directory not defined, can't load plugins.");
         return 0;
     }
 
     # make sure there's no funny business in the plugin name (like .., etc)
     $name =~ s/\W+//g;
+    unless ( length $name ) {
+        Log("Invalid plugin name.");
+        return 0;
+    }
 
     Log("Loading plugin: $name");
     if ( exists $stats{loaded_plugins}{$name} ) {
         &unload_plugin($name);
     }
 
+    my $plugin_path = "$plugin_dir/plugin.$name.pl";
     my $plugin_fh;
-    unless ( open( $plugin_fh, "<", &config("plugin_dir") . "/plugin.$name.pl" )
-      )
-    {
-        Log(
-            "Can't find plugin.$name.pl in " . &config("plugin_dir") . ": $!" );
+    unless ( open( $plugin_fh, "<", $plugin_path ) ) {
+        Log("Can't find plugin.$name.pl in $plugin_dir: $!");
         return 0;
     }
 
@@ -3991,14 +3996,13 @@ sub load_plugin {
         return 0;
     }
 
+    unshift @INC, $plugin_dir unless grep { $_ eq $plugin_dir } @INC;
+
     my $package = "Bucket::Plugin::$name";
-    eval join ";", "{",
-      "package $package",
-      'use lib "' . &config("plugin_dir") . '"',
-      $code,
-      "}";
+    eval "{\npackage $package;\n#line 1 \"$plugin_path\"\n$code\n}";
     if ($@) {
         Log("Error loading plugin: $@");
+        delete_package($package);
         return 0;
     }
 
@@ -4032,7 +4036,12 @@ sub load_plugin {
         Log("Error loading plugin settings: $@");
     } elsif (%plugin_settings) {
         Log( "Defined settings: ", &make_list( sort keys %plugin_settings ) );
+        $plugin_config_keys{$name} = {};
         while ( my ( $key, $value ) = each %plugin_settings ) {
+            $plugin_config_keys{$name}{$key} = {
+                existed => exists $config_keys{$key} ? 1 : 0,
+                prev    => $config_keys{$key},
+            };
             $config_keys{$key} = $value;
         }
     }
@@ -4046,13 +4055,27 @@ sub load_plugin {
 
 sub unload_plugin {
     my $name = shift;
+    $name =~ s/\W+//g;
+    return unless length $name;
 
     Log("Unloading plugin: $name");
+    &signal_plugin( "onunload", { name => $name } );
     &unregister( $name, "*" );
 
     @registered_commands = grep { $_->{plugin} ne $name } @registered_commands;
 
+    if ( my $saved = delete $plugin_config_keys{$name} ) {
+        while ( my ( $key, $info ) = each %$saved ) {
+            if ( $info->{existed} ) {
+                $config_keys{$key} = $info->{prev};
+            } else {
+                delete $config_keys{$key};
+            }
+        }
+    }
+
     delete $stats{loaded_plugins}{$name};
+    delete_package("Bucket::Plugin::$name");
 }
 
 sub signal_plugin {
