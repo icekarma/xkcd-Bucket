@@ -704,7 +704,13 @@ sub irc_on_public {
         Log "$bag{who} called undo:";
         my $uchannel = $1 || $chl;
         my $undo = $undo{$uchannel};
-        unless ( $operator or $undo->[1] eq $bag{who} ) {
+        unless ($undo) {
+            &say( $chl => "Sorry, $bag{who}, there's nothing to undo." );
+            return;
+        }
+        unless ( $operator
+            or ( defined $undo->[1] and $undo->[1] eq $bag{who} ) )
+        {
             &say( $chl => "Sorry, $bag{who}, you can't undo that." );
             return;
         }
@@ -753,7 +759,7 @@ sub irc_on_public {
                       . "Please tell IceKarma, or report the command used at "
                       . "https://github.com/IceKarma/xkcd-Bucket/issues/new" );
             }
-
+            delete $undo{$uchannel};
         } elsif ( $undo->[0] eq 'edit' ) {
             if ( $undo->[2] and ref $undo->[2] eq 'ARRAY' ) {
                 foreach my $entry ( @{$undo->[2]} ) {
@@ -788,6 +794,121 @@ sub irc_on_public {
                       . "https://github.com/IceKarma/xkcd-Bucket/issues/new" );
             }
             delete $undo{$uchannel};
+        } elsif ( $undo->[0] eq 'newvar' ) {
+            my $var = $undo->[2];
+            if ( exists $replacables{$var} and defined $replacables{$var}{id} )
+            {
+                &sql( 'delete from bucket_values where var_id = ?',
+                    [ $replacables{$var}{id} ] );
+                &sql( 'delete from bucket_vars where id = ?',
+                    [ $replacables{$var}{id} ] );
+            } else {
+                &sql( 'delete from bucket_vars where name = ?', [$var] );
+            }
+            delete $replacables{$var};
+            Report "$bag{who} called undo: removed $undo->[3]";
+            &say( $chl => "Okay, $bag{who}, removed $undo->[3]" );
+            delete $undo{$uchannel};
+        } elsif ( $undo->[0] eq 'delvar' ) {
+            my ( $var, $saved ) = ( $undo->[2], $undo->[3] );
+            if ( ref $saved eq 'HASH' ) {
+                my $perms = $saved->{perms} || 'read-only';
+                my $type  = $saved->{type}  || 'var';
+                my @vals =
+                  ref $saved->{vals} eq 'ARRAY' ? @{$saved->{vals}} : ();
+                $replacables{$var} = {
+                    id    => $saved->{id},
+                    perms => $perms,
+                    type  => $type,
+                    vals  => \@vals,
+                };
+                if ( defined $saved->{id} ) {
+                    &sql(
+                        'insert into bucket_vars (id, name, perms, type)
+                          values (?, ?, ?, ?)',
+                        [ $saved->{id}, $var, $perms, $type ],
+                    );
+                    foreach my $val (@vals) {
+                        &sql(
+                            'insert into bucket_values (var_id, value)
+                              values (?, ?)',
+                            [ $saved->{id}, $val ],
+                        );
+                    }
+                } else {
+                    &sql(
+                        'insert into bucket_vars (name, perms, type)
+                          values (?, ?, ?)',
+                        [ $var, $perms, $type ],
+                        { cmd => 'create_var', var => $var },
+                    );
+                }
+                Report "$bag{who} called undo: restored variable '$var' ("
+                  . scalar(@vals) . " values).";
+                &say(   $chl => "Okay, $bag{who}, restored variable \$$var with "
+                      . scalar(@vals)
+                      . " value" . &s( scalar(@vals) ) . "." );
+            } else {
+                &say( $chl =>
+                        "Sorry, $bag{who}, that's an invalid undo structure. "
+                      . "Please tell IceKarma, or report the command used at "
+                      . "https://github.com/IceKarma/xkcd-Bucket/issues/new" );
+            }
+            delete $undo{$uchannel};
+        } elsif ( $undo->[0] eq 'merge' ) {
+            my $m = $undo->[2];
+            if ( ref $m eq 'HASH' and defined $m->{src} and defined $m->{dst} )
+            {
+                if ( defined $m->{alias_id} ) {
+                    &sql(
+                        'delete from bucket_facts where id = ? limit 1',
+                        [ $m->{alias_id} ],
+                    );
+                } else {
+                    &sql(
+                        'delete from bucket_facts
+                          where fact = ? and verb = "<alias>" and tidbit = ?
+                          limit 1',
+                        [ $m->{src}, $m->{dst} ],
+                    );
+                }
+                if ( ref $m->{rows} eq 'ARRAY' ) {
+                    foreach my $entry ( @{$m->{rows}} ) {
+                        my %old = %$entry;
+                        $old{RE}        = 0 unless $old{RE};
+                        $old{protected} = 0 unless $old{protected};
+                        &sql(
+                            'update bucket_facts set fact = ?
+                              where id = ? and fact = ? limit 1',
+                            [ $m->{src}, $old{id}, $m->{dst} ],
+                        );
+                        &sql(
+                            'insert ignore into bucket_facts
+                              (id, fact, verb, tidbit, protected, RE, mood, chance)
+                              values (?, ?, ?, ?, ?, ?, ?, ?)',
+                            [
+                                @old{
+                                    qw/id fact verb tidbit protected RE mood chance/
+                                }
+                            ],
+                        );
+                    }
+                }
+                if ( exists $fcache{lc $m->{src}} ) {
+                    &cache( $_[KERNEL], $m->{src} );
+                }
+                if ( exists $fcache{lc $m->{dst}} ) {
+                    &cache( $_[KERNEL], $m->{dst} );
+                }
+                Report "$bag{who} called undo: undone $undo->[3].";
+                &say( $chl => "Okay, $bag{who}, undone $undo->[3]." );
+            } else {
+                &say( $chl =>
+                        "Sorry, $bag{who}, that's an invalid undo structure. "
+                      . "Please tell IceKarma, or report the command used at "
+                      . "https://github.com/IceKarma/xkcd-Bucket/issues/new" );
+            }
+            delete $undo{$uchannel};
         } else {
             &say( $chl => "Sorry, $bag{who}, can't undo $undo->[0] yet" );
         }
@@ -797,14 +918,15 @@ sub irc_on_public {
         $stats{merge}++;
 
         &sql(
-            'select id, verb, tidbit from bucket_facts where fact = ? limit 1',
+            'select id, fact, verb, tidbit, protected, RE, mood, chance
+               from bucket_facts where fact = ?',
             [$src],
             {
                 %bag,
                 cmd     => "merge",
                 src     => $src,
                 dst     => $dst,
-                db_type => "SINGLE",
+                db_type => "MULTIPLE",
             }
         );
     } elsif ( $addressed and $operator and $bag{msg} =~ /^alias (.*) => (.*)/ )
@@ -2257,15 +2379,15 @@ sub db_success {
             &cache( $_[KERNEL], $bag{fact} );
         }
     } elsif ( $bag{cmd} eq 'merge' ) {
-        my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
+        my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
         Report "$bag{who} merged in $bag{chl} '$bag{src}' with '$bag{dst}'";
         Log "$bag{who} merged '$bag{src}' with '$bag{dst}'";
-        if ( $line{id} and $line{verb} eq '<alias>' ) {
+        if ( @rows and grep { $_->{verb} eq '<alias>' } @rows ) {
             &say( $bag{chl} => "Sorry, $bag{who}, those are already merged." );
             return;
         }
 
-        if ( $line{id} ) {
+        if (@rows) {
             &sql( 'update ignore bucket_facts set fact=? where fact=?',
                 [ $bag{dst}, $bag{src} ] );
             &sql( 'delete from bucket_facts where fact=?', [ $bag{src} ] );
@@ -2275,10 +2397,31 @@ sub db_success {
             'insert bucket_facts (fact, verb, tidbit, protected)
                      values (?, "<alias>", ?, 1)',
             [ $bag{src}, $bag{dst} ],
+            {
+                %bag,
+                cmd  => "merge_done",
+                rows => \@rows,
+            }
         );
-
+    } elsif ( $bag{cmd} eq 'merge_done' ) {
+        $undo{$bag{chl}} = [
+            'merge',
+            $bag{who},
+            {
+                src      => $bag{src},
+                dst      => $bag{dst},
+                alias_id => $res->{INSERTID},
+                rows     => $bag{rows},
+            },
+            "merge of '$bag{src}' => '$bag{dst}'"
+        ];
+        if ( exists $fcache{lc $bag{src}} ) {
+            &cache( $_[KERNEL], $bag{src} );
+        }
+        if ( exists $fcache{lc $bag{dst}} ) {
+            &cache( $_[KERNEL], $bag{dst} );
+        }
         &say( $bag{chl} => "Okay, $bag{who}." );
-        $undo{$bag{chl}} = ['merge'];
     } elsif ( $bag{cmd} eq 'alias1' ) {
         my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
         if ( $line{id} and $line{verb} ne '<alias>' ) {
