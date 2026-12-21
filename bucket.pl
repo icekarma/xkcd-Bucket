@@ -33,7 +33,6 @@ use Data::Dumper;
 use Fcntl qw/:seek/;
 use HTML::Entities;
 use URI::Escape;
-use DBI;
 $Data::Dumper::Indent = 1;
 
 # try to load Math::BigFloat if possible
@@ -78,7 +77,6 @@ my %last_activity;
 my @inventory;
 my @random_items;
 my %replacables;
-my %handles;
 my %plugin_signals;
 my @registered_commands;
 
@@ -1916,6 +1914,42 @@ sub db_success {
         unless ( $line{value} ) {
             &check_band_name( \%bag );
         }
+    } elsif ( $bag{cmd} eq 'band_name_words' ) {
+        my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
+        if ( @rows < 3 or grep { !$_->{lines} } @rows ) {
+            Log "Not all words found in word2id, new band declared";
+            $bag{elapsed} = time - ( $bag{start} || time );
+            &add_new_band( \%bag );
+            return;
+        }
+
+        Log "Checking band name co-occurrence: "
+          . join( ", ", map { "$_->{word}($_->{lines})" } @rows );
+
+        &sql(
+            'select straight_join w1.line
+               from word2line w1
+                    join word2line w2 on w2.line = w1.line
+                    join word2line w3 on w3.line = w1.line
+              where w1.word = ?
+                and w2.word = ?
+                and w3.word = ?
+              limit 1',
+            [ $rows[0]->{id}, $rows[1]->{id}, $rows[2]->{id} ],
+            {
+                %bag,
+                cmd     => 'band_name_check',
+                db_type => 'SINGLE',
+            }
+        );
+    } elsif ( $bag{cmd} eq 'band_name_check' ) {
+        my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
+        my $found = defined $line{line} ? 1 : 0;
+        Log "Found = $found";
+        unless ($found) {
+            $bag{elapsed} = time - ( $bag{start} || time );
+            &add_new_band( \%bag );
+        }
     } elsif ( $bag{cmd} eq 'edit' ) {
         my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
 
@@ -3421,39 +3455,17 @@ sub read_rss {
     }
 }
 
-sub get_band_name_handles {
-    if ( exists $handles{dbh} ) {
-        return \%handles;
-    }
-
-    Log "Creating band name database/query handles";
-    unless ( $handles{dbh} ) {
-        $handles{dbh} =
-          DBI->connect( &config("db_dsn"), &config("db_username"),
-            &config("db_password") )
-          or Report "Failed to create dbh!" and return undef;
-    }
-
-    $handles{lookup} = $handles{dbh}->prepare(
-        "select id, word, `lines`
-         from word2id
-         where word in (?, ?, ?)
-         order by `lines`"
-    );
-
-    return \%handles;
-}
-
 sub check_band_name {
     my $bag = shift;
 
-    my $handles = &get_band_name_handles();
-    return unless $handles;
-
     return unless ref $bag->{words} eq 'ARRAY' and @{$bag->{words}} == 3;
     $bag->{start} = time;
-    my @trimmed_words = map { s/[^0-9a-zA-Z'\-]//g; lc $_ } @{$bag->{words}};
-    if (   $trimmed_words[0] eq $trimmed_words[1]
+    my @trimmed_words = map {
+        ( my $w = $_ ) =~ s/[^0-9a-zA-Z'\-]//g;
+        lc $w;
+    } @{$bag->{words}};
+    if (   grep( { $_ eq '' } @trimmed_words )
+        or $trimmed_words[0] eq $trimmed_words[1]
         or $trimmed_words[0] eq $trimmed_words[2]
         or $trimmed_words[1] eq $trimmed_words[2] )
     {
@@ -3461,95 +3473,18 @@ sub check_band_name {
     }
 
     Log "Executing band name word count (@trimmed_words)";
-    $handles->{lookup}->execute(@trimmed_words);
-    my @words;
-    my $delayed;
-    my $found = 0;
-    while ( my $line = $handles->{lookup}->fetchrow_hashref ) {
-        my $entry = {
-            word  => $line->{word},
-            id    => $line->{id},
-            count => $line->{lines},
-            start => time
-        };
-
-        if ( @words < 2 ) {
-            Log "processing $entry->{word} ($entry->{count})\n";
-            $entry->{sth} = $handles->{dbh}->prepare(
-                "select line
-                 from word2line
-                 where word = ?
-                 order by line"
-            );
-            $entry->{sth}->execute( $entry->{id} );
-            $entry->{cur} = $entry->{sth}->fetchrow_hashref;
-            unless ( $entry->{cur} ) {
-                Log "Not all words found, new band declared";
-                $bag->{elapsed} = time - $bag->{start};
-                &add_new_band($bag);
-                return;
-            }
-            $entry->{next_id} = $entry->{cur}{line};
-            $entry->{elapsed} = time - $entry->{start};
-            push @words, $entry;
-        } else {
-            Log "delaying processing $entry->{word} ($entry->{count})\n";
-            $delayed = $entry;
-        }
-    }
-
-    unless ( @words == 2 and defined $delayed ) {
-        Log "Not all words found in word2id, new band declared";
-        $bag->{elapsed} = time - $bag->{start};
-        &add_new_band($bag);
-        return;
-    }
-
-    @words = sort { $a->{next_id} <=> $b->{next_id} } @words;
-
-    my @union;
-    Log "Finding union";
-    while (1) {
-        unless ( $words[0]->{next_id} and $words[1]->{next_id} ) {
-            $bag->{elapsed} = time - $bag->{start};
-            &add_new_band($bag);
-            return;
-        }
-
-        if ( $words[0]->{next_id} == $words[1]->{next_id} ) {
-            push @union, $words[0]->{next_id};
-        }
-
-        unless ( $words[0]->{next_id} < $words[1]->{next_id} ) {
-            ( $words[1], $words[0] ) = ( $words[0], $words[1] );
-        }
-
-        unless ($words[0]->{sth}
-            and $words[0]->{cur} = $words[0]->{sth}->fetchrow_hashref )
+    &sql(
+        'select id, word, `lines`
+           from word2id
+          where word in (?, ?, ?)
+          order by `lines` asc',
+        \@trimmed_words,
         {
-            last;
+            %$bag,
+            cmd     => 'band_name_words',
+            db_type => 'MULTIPLE',
         }
-        $words[0]->{next_id} = $words[0]->{cur}{line};
-    }
-
-    if ( @union > 0 ) {
-        Log "Union ids: " . @union;
-        my $sth =
-          $handles->{dbh}->prepare(
-                "select line from word2line where word = ?  and line in (?"
-              . ( ",?" x ( @union - 1 ) )
-              . ") limit 1" );
-
-        $sth->execute( $delayed->{id}, @union );
-        $found = $sth->fetchrow_array ? 1 : 0;
-    }
-
-    Log "Found = $found";
-    unless ($found) {
-        $bag->{elapsed} = time - $bag->{start};
-        &add_new_band($bag);
-        return;
-    }
+    );
 }
 
 sub add_new_band {
