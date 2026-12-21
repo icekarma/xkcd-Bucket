@@ -1,4 +1,4 @@
-#!/usr/bin/perl -w
+#!/usr/bin/perl
 #  Copyright (C) 2011  Dan Boger - zigdon+bot@gmail.com
 #
 #  This program is free software; you can redistribute it and/or modify
@@ -18,6 +18,7 @@
 # $Id: bucket.pl 685 2009-08-04 19:15:15Z dan $
 
 use strict;
+use warnings;
 use POE;
 use POE::Component::IRC;
 use POE::Component::IRC::State;
@@ -47,11 +48,11 @@ my $math = "";
 eval { require Math::BigFloat; };
 unless ($@) {
     $math = "Math::BigFloat";
-    &Log("$math loaded");
+    Log("$math loaded");
 }
 
 sub DEBUG {
-    return &config('debug');
+    return config('debug');
 }
 
 # work around a bug: https://rt.cpan.org/Ticket/Display.html?id=50991
@@ -64,18 +65,18 @@ $|++;
 ### IRC portion
 my $configfile = shift || "/home/bucket/etc/bucket.yml";
 my $config     = LoadFile($configfile);
-my $nick       = &config("nick") || "Bucket";
-my $pass       = &config("password") || "somethingsecret";
+my $nick       = config("nick") || "Bucket";
+my $pass       = config("password") || "somethingsecret";
 $config->{nick} = $nick =
-  &DEBUG ? ( &config("debug_nick") || "bucketgoat" ) : $nick;
+  DEBUG() ? ( config("debug_nick") || "bucketgoat" ) : $nick;
 
 my $channel =
-  &DEBUG
-  ? ( &config("debug_channel") || "#bucket" )
-  : ( &config("control_channel") || "#billygoat" );
+  DEBUG()
+  ? ( config("debug_channel") || "#bucket" )
+  : ( config("control_channel") || "#billygoat" );
 our ($irc) = POE::Component::IRC::State->spawn();
 my %channels = ( $channel => 1 );
-my $mainchannel = &config("main_channel") || "#xkcd";
+my $mainchannel = config("main_channel") || "#xkcd";
 my %_talking;
 my %fcache;
 my %stats;
@@ -118,11 +119,11 @@ my %config_keys = (
 );
 
 $stats{startup_time} = time;
-&open_log;
+open_log();
 
-if ( &config("autoload_plugins") ) {
-    foreach my $plugin ( split ' ', &config("autoload_plugins") ) {
-        &load_plugin($plugin);
+if ( config("autoload_plugins") ) {
+    foreach my $plugin ( split ' ', config("autoload_plugins") ) {
+        load_plugin($plugin);
     }
 }
 
@@ -172,8 +173,8 @@ my %gender_vars = (
 
 # make sure the file_input file is empty, if it is defined
 # (so that we don't delete anything important by mistake)
-if ( &config("file_input") and -f &config("file_input") ) {
-    &Log(   "Ignoring the file_input directive since that file already exists "
+if ( config("file_input") and -f config("file_input") ) {
+    Log(   "Ignoring the file_input directive since that file already exists "
           . "at startup" );
     delete $config->{file_input};
 }
@@ -182,7 +183,7 @@ if ( &config("file_input") and -f &config("file_input") ) {
 foreach my $type ( keys %gender_vars ) {
     foreach my $alias ( @{$gender_vars{$type}{aliases}} ) {
         $gender_vars{$alias} = $gender_vars{$type};
-        &Log("Setting gender alias: $alias => $type");
+        Log("Setting gender alias: $alias => $type");
     }
 }
 
@@ -228,8 +229,8 @@ sub Log {
 
 sub Report {
     my $delay = shift if $_[0] =~ /^\d+$/;
-    my $logchannel = &DEBUG ? $channel : &config("logchannel");
-    unshift @_, "REPORT:" if &DEBUG;
+    my $logchannel = DEBUG() ? $channel : config("logchannel");
+    unshift @_, "REPORT:" if DEBUG();
 
     if ( $logchannel and $irc ) {
         if ($delay) {
@@ -237,20 +238,20 @@ sub Report {
             POE::Kernel->delay_add(
                 delayed_post => 2 * $delay => $logchannel => "@_" );
         } else {
-            &say( $logchannel, "@_" );
+            say( $logchannel, "@_" );
         }
     }
 }
 
 sub delayed_post {
-    &say( $_[ARG0], $_[ARG1] );
+    say( $_[ARG0], $_[ARG1] );
 }
 
 sub irc_on_topic {
     my $chl   = $_[ARG1];
     my $topic = $_[ARG2];
 
-    return if &signal_plugin( "on_topic", {chl => $chl, topic => $topic} );
+    return if signal_plugin( "on_topic", {chl => $chl, topic => $topic} );
 }
 
 sub irc_on_kick {
@@ -262,7 +263,7 @@ sub irc_on_kick {
     Log "$kicker kicked $kickee from $chl";
 
     return
-      if &signal_plugin(
+      if signal_plugin(
         "on_kick",
         {
             kicker => $kicker,
@@ -272,7 +273,7 @@ sub irc_on_kick {
         }
       );
 
-    &lookup(
+    lookup(
         msgs => [ "$kicker kicked $kickee", "$kicker kicked someone" ],
         chl  => $chl,
         who  => $kickee,
@@ -290,7 +291,7 @@ sub irc_on_kick {
 sub irc_on_quit {
     my ($quitter) = split /!/, $_[ARG0];
 
-    return if &signal_plugin( "on_quit", {who => $quitter} );
+    return if signal_plugin( "on_quit", {who => $quitter} );
 
     foreach my $chl (keys %{$stats{users}}) {
         next if $chl !~ /^#/;
@@ -315,7 +316,7 @@ sub irc_on_public {
     $bag{type} = $type;
 
     if ( not $stats{tail_time} or time - $stats{tail_time} > 60 ) {
-        &tail( $_[KERNEL] );
+        tail( $_[KERNEL] );
         $stats{tail_time} = time;
     }
 
@@ -352,9 +353,9 @@ sub irc_on_public {
     $bag{editable} = 1 if ( $chl =~ /^#/ and $chl ne '#bots' ) or $bag{op};
 
     if ( $type eq 'irc_msg' ) {
-        return if &signal_plugin( "on_msg", \%bag );
+        return if signal_plugin( "on_msg", \%bag );
     } else {
-        return if &signal_plugin( "on_public", \%bag );
+        return if signal_plugin( "on_public", \%bag );
     }
 
     my $editable  = $bag{editable};
@@ -368,7 +369,7 @@ sub irc_on_public {
     }
 
     unless ( exists $stats{users}{genders}{lc $bag{who}} ) {
-        &load_gender( $bag{who} );
+        load_gender( $bag{who} );
     }
 
     # flood protection
@@ -376,14 +377,14 @@ sub irc_on_public {
         my $entry = $stats{last_talk}{$chl}{$bag{who}} ||=
           { count => 0, when => time };
         my $elapsed = time - ( $entry->{when} || 0 );
-        if ( $elapsed >= &config("user_activity_timeout") ) {
+        if ( $elapsed >= config("user_activity_timeout") ) {
             $entry->{count} = 0;
         }
         $entry->{when} = time;
         if ( ++$entry->{count} > 20 ) {
             if ( $entry->{count} == 21 ) {
                 Report "Ignoring $bag{who} who is flooding in $chl.";
-                &say( $chl =>
+                say( $chl =>
                       "$bag{who}, I'm a bit busy now, try again in 5 minutes?"
                 );
             }
@@ -393,21 +394,21 @@ sub irc_on_public {
 
     $bag{msg} =~ s/^\s+|\s+$//g;
 
-    unless ( &talking($chl) == -1 or ( $operator and $addressed ) ) {
-        my $timeout = &talking($chl);
-        if ( $addressed and &config("increase_mute") and $timeout > 0 ) {
-            &talking( $chl, $timeout + &config("increase_mute") );
+    unless ( talking($chl) == -1 or ( $operator and $addressed ) ) {
+        my $timeout = talking($chl);
+        if ( $addressed and config("increase_mute") and $timeout > 0 ) {
+            talking( $chl, $timeout + config("increase_mute") );
             Report "Shutting up longer in $chl - "
-              . ( &talking($chl) - time )
+              . ( talking($chl) - time )
               . " seconds remaining";
         }
         return;
     }
 
     if ( time - $stats{last_updated} > 600 ) {
-        &get_stats( $_[KERNEL] );
-        &clear_cache();
-        &random_item_cache( $_[KERNEL], 1 );
+        get_stats( $_[KERNEL] );
+        clear_cache();
+        random_item_cache( $_[KERNEL], 1 );
     }
 
     if ( $type eq 'irc_msg' ) {
@@ -455,7 +456,7 @@ sub irc_on_public {
           "$bag{who} is editing $fact in $chl: replacing '$old' with '$new'";
         Log "Editing $fact: replacing '$old' with '$new'";
         if ( $fact =~ /^#(\d+)$/ ) {
-            &sql(
+            sql(
                 'select * from bucket_facts where id = ?',
                 [$1],
                 {
@@ -468,7 +469,7 @@ sub irc_on_public {
                 }
             );
         } else {
-            &sql(
+            sql(
                 'select * from bucket_facts where fact = ? order by id',
                 [$fact],
                 {
@@ -494,14 +495,14 @@ sub irc_on_public {
       )
     {
         my ( $fact, $search ) = ( $1, $3 );
-        $fact = &trim($fact);
+        $fact = trim($fact);
         $bag{msg} = $fact;
         Log "Looking up a particular factoid - '$search' in '$fact'";
-        &lookup( %bag, search => $search, );
+        lookup( %bag, search => $search, );
     } elsif ( $addressed and $operator and $bag{msg} =~ /^list plugins\W*$/i ) {
-        &say(
+        say(
             $chl => "$bag{who}: Currently loaded plugins: "
-              . &make_list(
+              . make_list(
                 map { "$_($stats{loaded_plugins}{$_})" }
                 sort keys %{$stats{loaded_plugins}}
               )
@@ -510,25 +511,25 @@ sub irc_on_public {
         and $operator
         and $bag{msg} =~ /^load plugin (\w+)\W*$/i )
     {
-        if ( &load_plugin( lc $1 ) ) {
-            &say( $chl => "Okay, $bag{who}. Plugin $1 loaded." );
+        if ( load_plugin( lc $1 ) ) {
+            say( $chl => "Okay, $bag{who}. Plugin $1 loaded." );
         } else {
-            &say( $chl => "Sorry, $bag{who}. Plugin $1 failed to load." );
+            say( $chl => "Sorry, $bag{who}. Plugin $1 failed to load." );
         }
     } elsif ( $addressed
         and $operator
         and $bag{msg} =~ /^unload plugin (\w+)\W*$/i )
     {
-        &unload_plugin( lc $1 );
-        &say( $chl => "Okay, $bag{who}. Plugin $1 unloaded." );
+        unload_plugin( lc $1 );
+        say( $chl => "Okay, $bag{who}. Plugin $1 unloaded." );
     } elsif ( $addressed and $bag{msg} =~ /^literal(?:\[(\*|\d+)\])?\s+(.*)/i )
     {
         my ( $page, $fact ) = ( $1 || 1, $2 );
         $stats{literal}++;
-        $fact = &trim($fact);
-        $fact = &decommify($fact);
+        $fact = trim($fact);
+        $fact = decommify($fact);
         Log "Literal[$page] $fact";
-        &sql(
+        sql(
             'select id, verb, tidbit, mood, chance, protected from
               bucket_facts where fact = ? order by id',
             [$fact],
@@ -546,19 +547,19 @@ sub irc_on_public {
         and $bag{msg} =~ /^delete item #?(\d+)\W*$/i )
     {
         unless ( $stats{detailed_inventory}{$bag{who}} ) {
-            &say( $chl => "$bag{who}: ask me for a detailed inventory first." );
+            say( $chl => "$bag{who}: ask me for a detailed inventory first." );
             return;
         }
 
         my $num  = $1 - 1;
         my $item = $stats{detailed_inventory}{$bag{who}}[$num];
         unless ( defined $item ) {
-            &say( $chl => "Sorry, $bag{who}, I can't find that!" );
+            say( $chl => "Sorry, $bag{who}, I can't find that!" );
             return;
         }
-        &say( $chl => "Okay, $bag{who}, deleting item '$item'" );
+        say( $chl => "Okay, $bag{who}, deleting item '$item'" );
         @inventory = grep { $_ ne $item } @inventory;
-        &sql( "delete from bucket_items where `what` = ?", [$item] );
+        sql( "delete from bucket_items where `what` = ?", [$item] );
         delete $stats{detailed_inventory}{$bag{who}}[$num];
     } elsif ( $addressed and $operator and $bag{msg} =~ /^delete ((#)?.+)/i ) {
         my $id   = $2;
@@ -567,7 +568,7 @@ sub irc_on_public {
 
         if ($id) {
             while ( $fact =~ s/#(\d+)\s*// ) {
-                &sql(
+                sql(
                     'select fact, tidbit, verb, RE, protected, mood, chance
                       from bucket_facts where id = ?',
                     [$1],
@@ -580,7 +581,7 @@ sub irc_on_public {
                 );
             }
         } else {
-            &sql(
+            sql(
                 'select fact, tidbit, verb, RE, protected, mood, chance from
                   bucket_facts where fact = ?',
                 [$fact],
@@ -613,8 +614,8 @@ sub irc_on_public {
                 $target += $num * 60 * 60 * 24 if $unit eq 'd';
                 Report
                   "Shutting up in $chl at ${who}'s request for $target seconds";
-                &say( $chl => "Okay $bag{who}.  I'll be back later" );
-                &talking( $chl, time + $target );
+                say( $chl => "Okay $bag{who}.  I'll be back later" );
+                talking( $chl, time + $target );
             } elsif ($word) {
                 $target += 60 if $word eq 'min' or $word eq 'minute';
                 $target += 30 + int( rand(60) )           if $word eq 'moment';
@@ -622,43 +623,43 @@ sub irc_on_public {
                 $target += 30 * 60 + int( rand( 30 * 60 ) ) if $word eq 'while';
                 Report
                   "Shutting up in $chl at ${who}'s request for $target seconds";
-                &say( $chl => "Okay $bag{who}.  I'll be back later" );
-                &talking( $chl, time + $target );
+                say( $chl => "Okay $bag{who}.  I'll be back later" );
+                talking( $chl, time + $target );
             }
         } else {
-            &say( $chl => "Okay, $bag{who} - be back in a bit!" );
-            &talking( $chl, time + &config("timeout") );
+            say( $chl => "Okay, $bag{who} - be back in a bit!" );
+            talking( $chl, time + config("timeout") );
         }
     } elsif ( $addressed
         and $operator
         and $bag{msg} =~ /^unshut up\W*$|^come back\W*$/i )
     {
-        &say( $chl => "\\o/" );
-        &talking( $chl, -1 );
+        say( $chl => "\\o/" );
+        talking( $chl, -1 );
     } elsif ( $addressed
         and $operator
         and $bag{msg} =~ /^(join|part) (#\S+)(?: (.*))?/i )
     {
         my ( $cmd, $dst, $msg ) = ( $1, $2, $3 );
         unless ($dst) {
-            &say( $chl => "$bag{who}: $cmd what channel?" );
+            say( $chl => "$bag{who}: $cmd what channel?" );
             return;
         }
         $irc->yield( $cmd => $msg ? ( $dst, $msg ) : $dst );
-        &say( $chl => "$bag{who}: ${cmd}ing $dst" );
+        say( $chl => "$bag{who}: ${cmd}ing $dst" );
         Report "${cmd}ing $dst at ${who}'s request";
     } elsif ( $addressed and $operator and lc $bag{msg} eq 'list ignored' ) {
-        &say_long(
+        say_long(
             $chl => "Currently ignored:",
-            &make_list( sort keys %{$config->{ignore}} )
+            make_list( sort keys %{$config->{ignore}} )
         );
     } elsif ( $addressed
         and $operator
         and $bag{msg} =~ /^([\w']+) has (\d+) syllables?\W*$/i )
     {
         $config->{sylcheat}{lc $1} = $2;
-        &save;
-        &say( $chl => "Okay, $bag{who}.  Cheat sheet updated." );
+        save();
+        say( $chl => "Okay, $bag{who}.  Cheat sheet updated." );
     } elsif ( $addressed and $operator and $bag{msg} =~ /^(un)?ignore (\S+)/i )
     {
         Report "$bag{who} is $1ignoring $2";
@@ -667,8 +668,8 @@ sub irc_on_public {
         } else {
             $config->{ignore}{lc $2} = 1;
         }
-        &save;
-        &say( $chl => "Okay, $bag{who}.  Ignore list updated." );
+        save();
+        say( $chl => "Okay, $bag{who}.  Ignore list updated." );
     } elsif ( $addressed and $operator and $bag{msg} =~ /^(un)?exclude (\S+)/i )
     {
         Report "$bag{who} is $1excluding $2";
@@ -677,8 +678,8 @@ sub irc_on_public {
         } else {
             $config->{exclude}{lc $2} = 1;
         }
-        &save;
-        &say( $chl => "Okay, $bag{who}.  Exclude list updated." );
+        save();
+        say( $chl => "Okay, $bag{who}.  Exclude list updated." );
     } elsif ( $addressed and $operator and $bag{msg} =~ /^(un)?protect (.+)/i )
     {
         my ( $protect, $fact ) = ( ( $1 ? 0 : 1 ), $2 );
@@ -688,42 +689,42 @@ sub irc_on_public {
 
         if ( $fact =~ s/^\$// ) {    # it's a variable!
             unless ( exists $replacables{lc $fact} ) {
-                &say( $chl =>
+                say( $chl =>
                       "Sorry, $bag{who}, \$$fact isn't a valid variable." );
                 return;
             }
 
             $replacables{lc $fact}{perms} = $perm;
-            &sql(
+            sql(
                 'update bucket_vars set perms=? where name=?',
                 [ $perm, $fact ] );
         } else {
-            &sql( 'update bucket_facts set protected=? where fact=?',
+            sql( 'update bucket_facts set protected=? where fact=?',
                 [ $protect, $fact ] );
         }
-        &say( $chl => "Okay, $bag{who}, updated the protection bit." );
+        say( $chl => "Okay, $bag{who}, updated the protection bit." );
     } elsif ( $addressed and $bag{msg} =~ /^undo last(?: (#\S+))?/ ) {
         Log "$bag{who} called undo:";
         my $uchannel = $1 || $chl;
         my $undo = $undo{$uchannel};
         unless ($undo) {
-            &say( $chl => "Sorry, $bag{who}, there's nothing to undo." );
+            say( $chl => "Sorry, $bag{who}, there's nothing to undo." );
             return;
         }
         unless ( $operator
             or ( defined $undo->[1] and $undo->[1] eq $bag{who} ) )
         {
-            &say( $chl => "Sorry, $bag{who}, you can't undo that." );
+            say( $chl => "Sorry, $bag{who}, you can't undo that." );
             return;
         }
         Log Dumper $undo;
         if ( $undo->[0] eq 'delete' ) {
-            &sql(
+            sql(
                 'delete from bucket_facts where id=? limit 1',
                 [ $undo->[2] ],
             );
             Report "$bag{who} called undo: deleted $undo->[3].";
-            &say( $chl => "Okay, $bag{who}, deleted $undo->[3]." );
+            say( $chl => "Okay, $bag{who}, deleted $undo->[3]." );
             delete $undo{$uchannel};
         } elsif ( $undo->[0] eq 'insert' ) {
             if ( $undo->[2] and ref $undo->[2] eq 'ARRAY' ) {
@@ -731,7 +732,7 @@ sub irc_on_public {
                     my %old = %$entry;
                     $old{RE}        = 0 unless $old{RE};
                     $old{protected} = 0 unless $old{protected};
-                    &sql(
+                    sql(
                         'insert bucket_facts
                           (fact, verb, tidbit, protected, RE, mood, chance)
                           values(?, ?, ?, ?, ?, ?, ?)',
@@ -739,12 +740,12 @@ sub irc_on_public {
                     );
                 }
                 Report "$bag{who} called undo: undeleted $undo->[3].";
-                &say( $chl => "Okay, $bag{who}, undeleted $undo->[3]." );
+                say( $chl => "Okay, $bag{who}, undeleted $undo->[3]." );
             } elsif ( $undo->[2] and ref $undo->[2] eq 'HASH' ) {
                 my %old = %{$undo->[2]};
                 $old{RE}        = 0 unless $old{RE};
                 $old{protected} = 0 unless $old{protected};
-                &sql(
+                sql(
                     'insert bucket_facts
                       (id, fact, verb, tidbit, protected, RE, mood, chance)
                       values(?, ?, ?, ?, ?, ?, ?, ?)',
@@ -752,11 +753,11 @@ sub irc_on_public {
                 );
                 Report "$bag{who} called undo:",
                   "unforgot $old{fact} $old{verb} $old{tidbit}.";
-                &say( $chl =>
+                say( $chl =>
 "Okay, $bag{who}, unforgot $old{fact} $old{verb} $old{tidbit}."
                 );
             } else {
-                &say( $chl =>
+                say( $chl =>
                         "Sorry, $bag{who}, that's an invalid undo structure. "
                       . "Please tell IceKarma, or report the command used at "
                       . "https://github.com/IceKarma/xkcd-Bucket/issues/new" );
@@ -766,7 +767,7 @@ sub irc_on_public {
             if ( $undo->[2] and ref $undo->[2] eq 'ARRAY' ) {
                 foreach my $entry ( @{$undo->[2]} ) {
                     if ( $entry->[0] eq 'update' ) {
-                        &sql(
+                        sql(
                             'update bucket_facts set verb=?, tidbit=?
                               where id=? limit 1',
                             [ $entry->[2], $entry->[3], $entry->[1] ],
@@ -775,7 +776,7 @@ sub irc_on_public {
                         my %old = %{$entry->[1]};
                         $old{RE}        = 0 unless $old{RE};
                         $old{protected} = 0 unless $old{protected};
-                        &sql(
+                        sql(
                             'insert bucket_facts
                               (fact, verb, tidbit, protected, RE, mood, chance)
                               values(?, ?, ?, ?, ?, ?, ?)',
@@ -788,9 +789,9 @@ sub irc_on_public {
                     }
                 }
                 Report "$bag{who} called undo: undone $undo->[3].";
-                &say( $chl => "Okay, $bag{who}, undone $undo->[3]." );
+                say( $chl => "Okay, $bag{who}, undone $undo->[3]." );
             } else {
-                &say( $chl =>
+                say( $chl =>
                         "Sorry, $bag{who}, that's an invalid undo structure. "
                       . "Please tell IceKarma, or report the command used at "
                       . "https://github.com/IceKarma/xkcd-Bucket/issues/new" );
@@ -800,16 +801,16 @@ sub irc_on_public {
             my $var = $undo->[2];
             if ( exists $replacables{$var} and defined $replacables{$var}{id} )
             {
-                &sql( 'delete from bucket_values where var_id = ?',
+                sql( 'delete from bucket_values where var_id = ?',
                     [ $replacables{$var}{id} ] );
-                &sql( 'delete from bucket_vars where id = ?',
+                sql( 'delete from bucket_vars where id = ?',
                     [ $replacables{$var}{id} ] );
             } else {
-                &sql( 'delete from bucket_vars where name = ?', [$var] );
+                sql( 'delete from bucket_vars where name = ?', [$var] );
             }
             delete $replacables{$var};
             Report "$bag{who} called undo: removed $undo->[3]";
-            &say( $chl => "Okay, $bag{who}, removed $undo->[3]" );
+            say( $chl => "Okay, $bag{who}, removed $undo->[3]" );
             delete $undo{$uchannel};
         } elsif ( $undo->[0] eq 'delvar' ) {
             my ( $var, $saved ) = ( $undo->[2], $undo->[3] );
@@ -825,20 +826,20 @@ sub irc_on_public {
                     vals  => \@vals,
                 };
                 if ( defined $saved->{id} ) {
-                    &sql(
+                    sql(
                         'insert into bucket_vars (id, name, perms, type)
                           values (?, ?, ?, ?)',
                         [ $saved->{id}, $var, $perms, $type ],
                     );
                     foreach my $val (@vals) {
-                        &sql(
+                        sql(
                             'insert into bucket_values (var_id, value)
                               values (?, ?)',
                             [ $saved->{id}, $val ],
                         );
                     }
                 } else {
-                    &sql(
+                    sql(
                         'insert into bucket_vars (name, perms, type)
                           values (?, ?, ?)',
                         [ $var, $perms, $type ],
@@ -847,11 +848,11 @@ sub irc_on_public {
                 }
                 Report "$bag{who} called undo: restored variable '$var' ("
                   . scalar(@vals) . " values).";
-                &say(   $chl => "Okay, $bag{who}, restored variable \$$var with "
+                say(   $chl => "Okay, $bag{who}, restored variable \$$var with "
                       . scalar(@vals)
-                      . " value" . &s( scalar(@vals) ) . "." );
+                      . " value" . main::s( scalar(@vals) ) . "." );
             } else {
-                &say( $chl =>
+                say( $chl =>
                         "Sorry, $bag{who}, that's an invalid undo structure. "
                       . "Please tell IceKarma, or report the command used at "
                       . "https://github.com/IceKarma/xkcd-Bucket/issues/new" );
@@ -862,12 +863,12 @@ sub irc_on_public {
             if ( ref $m eq 'HASH' and defined $m->{src} and defined $m->{dst} )
             {
                 if ( defined $m->{alias_id} ) {
-                    &sql(
+                    sql(
                         'delete from bucket_facts where id = ? limit 1',
                         [ $m->{alias_id} ],
                     );
                 } else {
-                    &sql(
+                    sql(
                         'delete from bucket_facts
                           where fact = ? and verb = "<alias>" and tidbit = ?
                           limit 1',
@@ -879,12 +880,12 @@ sub irc_on_public {
                         my %old = %$entry;
                         $old{RE}        = 0 unless $old{RE};
                         $old{protected} = 0 unless $old{protected};
-                        &sql(
+                        sql(
                             'update bucket_facts set fact = ?
                               where id = ? and fact = ? limit 1',
                             [ $m->{src}, $old{id}, $m->{dst} ],
                         );
-                        &sql(
+                        sql(
                             'insert ignore into bucket_facts
                               (id, fact, verb, tidbit, protected, RE, mood, chance)
                               values (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -897,29 +898,29 @@ sub irc_on_public {
                     }
                 }
                 if ( exists $fcache{lc $m->{src}} ) {
-                    &cache( $_[KERNEL], $m->{src} );
+                    cache( $_[KERNEL], $m->{src} );
                 }
                 if ( exists $fcache{lc $m->{dst}} ) {
-                    &cache( $_[KERNEL], $m->{dst} );
+                    cache( $_[KERNEL], $m->{dst} );
                 }
                 Report "$bag{who} called undo: undone $undo->[3].";
-                &say( $chl => "Okay, $bag{who}, undone $undo->[3]." );
+                say( $chl => "Okay, $bag{who}, undone $undo->[3]." );
             } else {
-                &say( $chl =>
+                say( $chl =>
                         "Sorry, $bag{who}, that's an invalid undo structure. "
                       . "Please tell IceKarma, or report the command used at "
                       . "https://github.com/IceKarma/xkcd-Bucket/issues/new" );
             }
             delete $undo{$uchannel};
         } else {
-            &say( $chl => "Sorry, $bag{who}, can't undo $undo->[0] yet" );
+            say( $chl => "Sorry, $bag{who}, can't undo $undo->[0] yet" );
         }
     } elsif ( $addressed and $operator and $bag{msg} =~ /^merge (.*) => (.*)/ )
     {
         my ( $src, $dst ) = ( $1, $2 );
         $stats{merge}++;
 
-        &sql(
+        sql(
             'select id, fact, verb, tidbit, protected, RE, mood, chance
                from bucket_facts where fact = ?',
             [$src],
@@ -936,7 +937,7 @@ sub irc_on_public {
         my ( $src, $dst ) = ( $1, $2 );
         $stats{alias}++;
 
-        &sql(
+        sql(
             'select id, verb, tidbit from bucket_facts where fact = ? limit 1',
             [$src],
             {
@@ -949,7 +950,7 @@ sub irc_on_public {
         );
     } elsif ( $operator and $addressed and $bag{msg} =~ /^lookup #?(\d+)\W*$/ )
     {
-        &sql(
+        sql(
             'select id, fact, verb, tidbit from bucket_facts where id = ? ',
             [$1],
             {
@@ -969,37 +970,37 @@ sub irc_on_public {
     {
         my $id = $1 || $stats{last_fact}{$chl};
         unless ($id) {
-            &say( $chl => "Sorry, $bag{who}, forget what?" );
+            say( $chl => "Sorry, $bag{who}, forget what?" );
             return;
         }
 
-        &sql( 'select * from bucket_facts where id = ?',
+        sql( 'select * from bucket_facts where id = ?',
             [$id], {%bag, cmd => "forget", id => $id, db_type => "SINGLE",} );
     } elsif ( $addressed and $bag{msg} =~ /^what was that\??$/i ) {
         my $id = $stats{last_fact}{$chl};
         unless ($id) {
-            &say( $chl => "Sorry, $bag{who}, I have no idea." );
+            say( $chl => "Sorry, $bag{who}, I have no idea." );
             return;
         }
 
         if ( $id =~ /^(\d+)$/ ) {
-            &sql( 'select * from bucket_facts where id = ?',
+            sql( 'select * from bucket_facts where id = ?',
                 [$id],
                 {%bag, cmd => "report", id => $id, db_type => "SINGLE",} );
         } else {
-            &say( $chl => "$bag{who}: that was $id" );
+            say( $chl => "$bag{who}: that was $id" );
         }
     } elsif ( $addressed and $bag{msg} eq 'something random' ) {
-        &lookup(%bag);
+        lookup(%bag);
     } elsif ( $addressed and $bag{msg} eq 'stats' ) {
         unless ( $stats{stats_cached} ) {
-            &say( $chl => "$bag{who}: Hold on, I'm still counting" );
+            say( $chl => "$bag{who}: Hold on, I'm still counting" );
             return;
         }
 
         # get the last modified time for any bit of the code
         my $mtime = ( stat($0) )[9];
-        my $dir   = &config("plugin_dir");
+        my $dir   = config("plugin_dir");
         if ( $dir and opendir( my $plugins_dh, $dir ) ) {
             foreach my $file ( readdir($plugins_dh) ) {
                 next unless $file =~ /^plugin\.\w+\.pl$/;
@@ -1010,8 +1011,8 @@ sub irc_on_public {
             closedir $plugins_dh;
         }
 
-        my ( $mod,   $modu )  = &round_time( time - $mtime );
-        my ( $awake, $units ) = &round_time( time - $stats{startup_time} );
+        my ( $mod,   $modu )  = round_time( time - $mtime );
+        my ( $awake, $units ) = round_time( time - $stats{startup_time} );
 
         my $reply;
         $reply = sprintf "I've been awake since %s (about %d %s), ",
@@ -1040,15 +1041,15 @@ sub irc_on_public {
             my @fact_stats;
             push @fact_stats,
               sprintf "learned %d new factoid%s",
-              $stats{learn}, &s( $stats{learn} )
+              $stats{learn}, main::s( $stats{learn} )
               if ( $stats{learn} );
             push @fact_stats,
               sprintf "updated %d factoid%s", $stats{edited},
-              &s( $stats{edited} )
+              main::s( $stats{edited} )
               if ( $stats{edited} );
             push @fact_stats,
               sprintf "forgot %d factoid%s",
-              $stats{deleted}, &s( $stats{deleted} )
+              $stats{deleted}, main::s( $stats{deleted} )
               if ( $stats{deleted} );
             push @fact_stats, sprintf "found %d haiku", $stats{haiku}
               if ( $stats{haiku} );
@@ -1059,50 +1060,50 @@ sub irc_on_public {
             }
 
             if (@fact_stats) {
-                $reply .= &make_list(@fact_stats) . ". ";
+                $reply .= make_list(@fact_stats) . ". ";
             } else {
                 $reply .= "haven't had a chance to do much!";
             }
         }
         $reply .= sprintf "I know now a total of %s thing%s "
           . "about %s subject%s. ",
-          &commify( $stats{rows} ),     &s( $stats{rows} ),
-          &commify( $stats{triggers} ), &s( $stats{triggers} );
+          commify( $stats{rows} ),     main::s( $stats{rows} ),
+          commify( $stats{triggers} ), main::s( $stats{triggers} );
         $reply .=
           sprintf "I know of %s object%s" . " and am carrying %d of them. ",
-          &commify( $stats{items} ), &s( $stats{items} ), scalar @inventory;
-        if ( &talking($chl) == 0 ) {
+          commify( $stats{items} ), main::s( $stats{items} ), scalar @inventory;
+        if ( talking($chl) == 0 ) {
             $reply .= "I'm being quiet right now. ";
-        } elsif ( &talking($chl) > 0 ) {
+        } elsif ( talking($chl) > 0 ) {
             $reply .=
               sprintf "I'm being quiet right now, "
               . "but I'll be back in about %s %s. ",
-              &round_time( &talking($chl) - time );
+              round_time( talking($chl) - time );
         }
-        &say( $chl => $reply );
+        say( $chl => $reply );
     } elsif ( $operator and $addressed and $bag{msg} =~ /^stat (\w+)\??/ ) {
         my $key = $1;
         if ( $key eq 'keys' ) {
-            &say_long( $chl => "$bag{who}: valid keys are: "
-                  . &make_list( sort keys %stats )
+            say_long( $chl => "$bag{who}: valid keys are: "
+                  . make_list( sort keys %stats )
                   . "." );
         } elsif ( exists $stats{$key} ) {
             if ( ref $stats{$key} ) {
                 my $dump = Dumper( $stats{$key} );
                 $dump =~ s/[\s\n]+/ /g;
-                &say( $chl => "$bag{who}: $key: $dump." );
+                say( $chl => "$bag{who}: $key: $dump." );
                 Log $dump;
             } else {
-                &say( $chl => "$bag{who}: $key: $stats{$key}." );
+                say( $chl => "$bag{who}: $key: $stats{$key}." );
             }
         } else {
-            &say( $chl =>
+            say( $chl =>
                   "Sorry, $bag{who}, I don't have statistics for '$key'." );
         }
     } elsif ( $operator and $addressed and $bag{msg} eq 'restart' ) {
         Report "Restarting at ${who}'s request";
         Log "Restarting at ${who}'s request";
-        &say( $chl => "Okay, $bag{who}, I'll be right back." );
+        say( $chl => "Okay, $bag{who}, I'll be right back." );
         $irc->yield( quit => "OHSHI--" );
     } elsif ( $operator
         and $addressed
@@ -1111,8 +1112,8 @@ sub irc_on_public {
         my ( $key, $val ) = ( $1, $2 );
 
         unless ( $key and exists $config_keys{$key} ) {
-            &say_long( $chl => "$bag{who}: Valid keys are: "
-                  . &make_list( sort keys %config_keys ) );
+            say_long( $chl => "$bag{who}: Valid keys are: "
+                  . make_list( sort keys %config_keys ) );
             return;
         }
 
@@ -1127,39 +1128,39 @@ sub irc_on_public {
             $config->{$key} = $val eq 'true';
         } elsif ( $config_keys{$key}[0] eq 'f' and length $val ) {
             if ( -f $val ) {
-                &say( $chl => "Sorry, $bag{who}, $val already exists." );
+                say( $chl => "Sorry, $bag{who}, $val already exists." );
                 return;
             } else {
                 $config->{$key} = $val;
             }
         } else {
-            &say(
+            say(
                 $chl => "Sorry, $bag{who}, that's an invalid value for $key." );
             return;
         }
 
-        &say( $chl => "Okay, $bag{who}." );
+        say( $chl => "Okay, $bag{who}." );
         Report "$bag{who} set '$key' to '$val'";
 
-        &save;
+        save();
         return;
     } elsif ( $operator and $addressed and $bag{msg} =~ /^get (\w+)\W*$/ ) {
         my ($key) = ($1);
         unless ( exists $config_keys{$key} ) {
-            &say_long( $chl => "$bag{who}: Valid keys are: "
-                  . &make_list( sort keys %config_keys ) );
+            say_long( $chl => "$bag{who}: Valid keys are: "
+                  . make_list( sort keys %config_keys ) );
             return;
         }
 
-        &say( $chl => "$key is", &config("$key") . "." );
+        say( $chl => "$key is", config("$key") . "." );
     } elsif ( $addressed and $bag{msg} eq 'list vars' ) {
         unless ( keys %replacables ) {
-            &say( $chl => "Sorry, $bag{who}, there are no defined variables!" );
+            say( $chl => "Sorry, $bag{who}, there are no defined variables!" );
             return;
         }
-        &say_long(
+        say_long(
             $chl => "Known variables:",
-            &make_list(
+            make_list(
                 map {
                         $replacables{$_}->{type} eq 'noun' ? "$_(n)"
                       : $replacables{$_}->{type} eq 'verb' ? "$_(v)"
@@ -1172,7 +1173,7 @@ sub irc_on_public {
     } elsif ( $addressed and $bag{msg} =~ /^list var (\w+)$/ ) {
         my $var = $1;
         unless ( exists $replacables{$var} ) {
-            &say( $chl => "Sorry, $bag{who}, I don't know a variable '$var'." );
+            say( $chl => "Sorry, $bag{who}, I don't know a variable '$var'." );
             return;
         }
 
@@ -1182,7 +1183,7 @@ sub irc_on_public {
                 and @{$replacables{$var}{vals}} )
           )
         {
-            &say( $chl => "$bag{who}: \$$var has no values defined!" );
+            say( $chl => "$bag{who}: \$$var has no values defined!" );
             return;
         }
 
@@ -1190,8 +1191,8 @@ sub irc_on_public {
             or ref $replacables{$var}{vals} eq 'ARRAY'
             and @{$replacables{$var}{vals}} > 30 )
         {
-            if ( &config("www_root") ) {
-                &sql(
+            if ( config("www_root") ) {
+                sql(
                     'select value
                       from bucket_vars vars
                            left join bucket_values vals
@@ -1211,7 +1212,7 @@ sub irc_on_public {
                   ref $replacables{$var}{vals} eq 'ARRAY'
                   ? scalar( @{$replacables{$var}{vals}} )
                   : "that many";
-                &say( $chl =>
+                say( $chl =>
                       "Sorry, $bag{who}, I can't print $count values to the channel."
                 );
             }
@@ -1219,17 +1220,17 @@ sub irc_on_public {
         }
 
         my @vals = @{$replacables{$var}{vals}};
-        &say( $chl => "$var:", &make_list( sort @vals ) );
+        say( $chl => "$var:", make_list( sort @vals ) );
     } elsif ( $addressed and $bag{msg} =~ /^remove value (\w+) (.+)$/ ) {
         my ( $var, $value ) = ( lc $1, lc $2 );
         unless ( exists $replacables{$var} ) {
-            &say( $chl =>
+            say( $chl =>
                   "Sorry, $bag{who}, I don't know of a variable '$var'." );
             return;
         }
 
         if ( $replacables{$var}{perms} ne "editable" and not $operator ) {
-            &say( $chl =>
+            say( $chl =>
                   "Sorry, $bag{who}, you don't have permissions to edit '$var'."
             );
             return;
@@ -1239,11 +1240,11 @@ sub irc_on_public {
         if ( exists $replacables{$var}{cache} ) {
             $key = "cache";
 
-            &sql(
+            sql(
                 "delete from bucket_values where var_id=? and value=? limit 1",
                 [ $replacables{$var}{id}, $value ]
             );
-            &say( $chl => "Okay, $bag{who}." );
+            say( $chl => "Okay, $bag{who}." );
             Report "$bag{who} removed a value from \$$var in $chl: $value";
         }
 
@@ -1255,9 +1256,9 @@ sub irc_on_public {
 
             return if ( $key eq 'cache' );
 
-            &say( $chl => "Okay, $bag{who}." );
+            say( $chl => "Okay, $bag{who}." );
             Report "$bag{who} removed a value from \$$var in $chl: $value";
-            &sql(
+            sql(
                 "delete from bucket_values where var_id=? and value=? limit 1",
                 [ $replacables{$var}{id}, $value ]
             );
@@ -1267,24 +1268,24 @@ sub irc_on_public {
 
         return if $key eq 'cache';
 
-        &say( $chl => "$bag{who}, '$value' isn't a valid value for \$$var!" );
+        say( $chl => "$bag{who}, '$value' isn't a valid value for \$$var!" );
     } elsif ( $addressed and $bag{msg} =~ /^add value (\w+) (.+)$/ ) {
         my ( $var, $value ) = ( lc $1, $2 );
         unless ( exists $replacables{$var} ) {
-            &say( $chl =>
+            say( $chl =>
                   "Sorry, $bag{who}, I don't know of a variable '$var'." );
             return;
         }
 
         if ( $replacables{$var}{perms} ne "editable" and not $operator ) {
-            &say( $chl =>
+            say( $chl =>
                   "Sorry, $bag{who}, you don't have permissions to edit '$var'."
             );
             return;
         }
 
         if ( $value =~ /\$/ ) {
-            &say( $chl => "Sorry, $bag{who}, no nested values please." );
+            say( $chl => "Sorry, $bag{who}, no nested values please." );
             return;
         }
 
@@ -1292,17 +1293,17 @@ sub irc_on_public {
             foreach my $v ( @{$replacables{$var}{vals}} ) {
                 next unless lc $v eq lc $value;
 
-                &say( $chl => "$bag{who}, I had it that way!" );
+                say( $chl => "$bag{who}, I had it that way!" );
                 return;
             }
             push @{$replacables{$var}{vals}}, $value;
         } else {
             push @{$replacables{$var}{cache}}, $value;
         }
-        &say( $chl => "Okay, $bag{who}." );
+        say( $chl => "Okay, $bag{who}." );
         Report "$bag{who} added a value to \$$var in $chl: $value";
 
-        &sql( "insert into bucket_values (var_id, value) values (?, ?)",
+        sql( "insert into bucket_values (var_id, value) values (?, ?)",
             [ $replacables{$var}{id}, $value ] );
     } elsif ( $operator
         and $addressed
@@ -1310,7 +1311,7 @@ sub irc_on_public {
     {
         my $var = $1;
         if ( exists $replacables{$var} ) {
-            &say( $chl =>
+            say( $chl =>
                   "Sorry, $bag{who}, there already exists a variable '$var'." );
             return;
         }
@@ -1319,9 +1320,9 @@ sub irc_on_public {
         Log "$bag{who} created a new variable '$var' in $chl";
         Report "$bag{who} created a new variable '$var' in $chl";
         $undo{$chl} = [ 'newvar', $bag{who}, $var, "new variable '$var'." ];
-        &say( $chl => "Okay, $bag{who}." );
+        say( $chl => "Okay, $bag{who}." );
 
-        &sql( 'insert into bucket_vars (name, perms) values (?, "read-only")',
+        sql( 'insert into bucket_vars (name, perms) values (?, "read-only")',
             [$var], {cmd => "create_var", var => $var} );
     } elsif ( $operator
         and $addressed
@@ -1329,12 +1330,12 @@ sub irc_on_public {
     {
         my $var = $1;
         unless ( exists $replacables{$var} ) {
-            &say( $chl => "Sorry, $bag{who}, there isn't a variable '$var'!" );
+            say( $chl => "Sorry, $bag{who}, there isn't a variable '$var'!" );
             return;
         }
 
         if ( exists $replacables{$var}{cache} and not $2 ) {
-            &say( $chl =>
+            say( $chl =>
 "$bag{who}, this action cannot be undone.  If you want to proceed "
                   . "append a '!'" );
 
@@ -1346,17 +1347,17 @@ sub irc_on_public {
                 'delvar', $bag{who}, $var, $replacables{$var},
                 "deletion of variable '$var'."
             ];
-            &say(
+            say(
                 $chl => "Okay, $bag{who}, removed variable \$$var with",
                 scalar @{$replacables{$var}{vals}}, "values."
             );
         } else {
-            &say( $chl => "Okay, $bag{who}, removed variable \$$var." );
+            say( $chl => "Okay, $bag{who}, removed variable \$$var." );
         }
 
-        &sql( "delete from bucket_values where var_id = ?",
+        sql( "delete from bucket_values where var_id = ?",
             [ $replacables{$var}{id} ] );
-        &sql( "delete from bucket_vars where id = ?",
+        sql( "delete from bucket_vars where id = ?",
             [ $replacables{$var}{id} ] );
         delete $replacables{$var};
     } elsif ( $operator
@@ -1365,34 +1366,34 @@ sub irc_on_public {
     {
         my ( $var, $type ) = ( $1, $2 );
         unless ( exists $replacables{$var} ) {
-            &say( $chl => "Sorry, $bag{who}, there isn't a variable '$var'!" );
+            say( $chl => "Sorry, $bag{who}, there isn't a variable '$var'!" );
             return;
         }
 
         Log "$bag{who} set var $var type to $type";
-        &say( $chl => "Okay, $bag{who}" );
+        say( $chl => "Okay, $bag{who}" );
         $replacables{$var}{type} = $type;
-        &sql( "update bucket_vars set type=? where id = ?",
+        sql( "update bucket_vars set type=? where id = ?",
             [ $type, $replacables{$var}{id} ] );
     } elsif ( $operator
         and $addressed
         and $bag{msg} =~ /^(?:detailed inventory|list item details)[?.!]?$/i )
     {
         unless (@inventory) {
-            &say( $chl => "Sorry, $bag{who}, I'm not carrying anything!" );
+            say( $chl => "Sorry, $bag{who}, I'm not carrying anything!" );
             return;
         }
         $stats{detailed_inventory}{$bag{who}} = [];
         my $line;
         push @{$stats{detailed_inventory}{$bag{who}}}, sort @inventory;
         my $c = 1;
-        &say_long(
+        say_long(
             $chl => "$bag{who}: " . join "; ",
             map { $c++ . ": $_" } @{$stats{detailed_inventory}{$bag{who}}}
         );
     } elsif ( $addressed and $bag{msg} =~ /^(?:inventory|list items)[?.!]?$/i )
     {
-        &cached_reply( $chl, $bag{who}, "", "list items" );
+        cached_reply( $chl, $bag{who}, "", "list items" );
     } elsif (
         $addressed
         and (
@@ -1415,7 +1416,7 @@ sub irc_on_public {
         $target = $bag{who} if !defined $target or uc $target eq 'I';
 
         if ( lc $target ne lc $bag{who} and not $operator ) {
-            &say( $chl =>
+            say( $chl =>
                   "$bag{who}, you should let $target set their own gender." );
             return;
         }
@@ -1428,7 +1429,7 @@ sub irc_on_public {
             $gender = "inanimate" if $p eq 'it';
 
             unless ($gender) {
-                &say( $chl => "Sorry, $bag{who}, I didn't understand that." );
+                say( $chl => "Sorry, $bag{who}, I didn't understand that." );
                 return;
             }
         }
@@ -1436,14 +1437,14 @@ sub irc_on_public {
         $gender = lc $gender;
         Log "$bag{who} set ${target}'s gender to $gender";
         $stats{users}{genders}{lc $target} = $gender;
-        &sql( "replace genders (nick, gender) values (?, ?)",
+        sql( "replace genders (nick, gender) values (?, ?)",
             [ $target, $gender ] );
-        &say( $chl => "Okay, $bag{who}" );
+        say( $chl => "Okay, $bag{who}" );
     } elsif ( $addressed
         and $bag{msg} =~ /^what is my gender\??$|^what gender am I\??/i )
     {
         if ( exists $stats{users}{genders}{lc $bag{who}} ) {
-            &say(
+            say(
                 $chl => "$bag{who}: Grammatically, I refer to you as",
                 $stats{users}{genders}{lc $bag{who}} . ".  See",
                 "https://github.com/CO2-Codes/xkcd-bucket-docs#gender for information on",
@@ -1451,40 +1452,40 @@ sub irc_on_public {
             );
 
         } else {
-            &load_gender( $bag{who} );
-            &say( $chl => "$bag{who}: I don't know how to refer to you!" );
+            load_gender( $bag{who} );
+            say( $chl => "$bag{who}: I don't know how to refer to you!" );
         }
     } elsif ( $addressed and $bag{msg} =~ /^what gender is ([-\w]+)\??$/i ) {
         if ( exists $stats{users}{genders}{lc $1} ) {
-            &say( $chl => "$bag{who}: $1 is $stats{users}{genders}{lc $1}." );
+            say( $chl => "$bag{who}: $1 is $stats{users}{genders}{lc $1}." );
         } else {
-            &load_gender($1);
-            &say( $chl => "$bag{who}: I don't know how to refer to $1!" );
+            load_gender($1);
+            say( $chl => "$bag{who}: I don't know how to refer to $1!" );
         }
     } elsif ( $bag{msg} =~ /^uses(?: \S+){1,5}$/i
-        and &config("uses_reply")
-        and rand(100) < &config("uses_reply") )
+        and config("uses_reply")
+        and rand(100) < config("uses_reply") )
     {
-        &cached_reply( $chl, $bag{who}, undef, "uses reply" );
-    } elsif ( &config("lookup_tla") > 0
-        and rand(100) < &config("lookup_tla")
+        cached_reply( $chl, $bag{who}, undef, "uses reply" );
+    } elsif ( config("lookup_tla") > 0
+        and rand(100) < config("lookup_tla")
         and $bag{msg} =~ /^([A-Z])([A-Z])([A-Z])\??$/ )
     {
         my $pattern = "$1% $2% $3%";
-        &sql(
+        sql(
             'select value
               from bucket_vars
                    join bucket_values
                    on bucket_vars.id = bucket_values.var_id
               where name = ? and value like ?',
-            [ &config("band_var"), $pattern ],
+            [ config("band_var"), $pattern ],
             {%bag, cmd => "tla", tla => $bag{msg}, db_type => 'MULTIPLE',}
         );
     } else {
         my $orig = $bag{msg};
-        $bag{msg} = &trim( $bag{msg} );
+        $bag{msg} = trim( $bag{msg} );
         if (   $addressed
-            or length $bag{msg} >= &config("minimum_length")
+            or length $bag{msg} >= config("minimum_length")
             or $bag{msg} eq '...' or $bag{msg} eq '…' )
         {
             if ( $addressed and length $bag{msg} == 0 ) {
@@ -1493,7 +1494,7 @@ sub irc_on_public {
 
             if (    not $operator
                 and $type eq 'irc_public'
-                and &config("repeated_queries") > 0 )
+                and config("repeated_queries") > 0 )
             {
                 unless ( $stats{users}{$chl}{$bag{who}}{last_lookup} ) {
                     $stats{users}{$chl}{$bag{who}}{last_lookup} =
@@ -1504,11 +1505,11 @@ sub irc_on_public {
                     $bag{msg} )
                 {
                     if ( ++$stats{users}{$chl}{$bag{who}}{last_lookup}[1] ==
-                        &config("repeated_queries") )
+                        config("repeated_queries") )
                     {
                         Report "Volunteering a dump of '$bag{msg}' for" .
                                " $bag{who} in $chl (if it exists)";
-                        &sql(
+                        sql(
                             'select id, verb, tidbit, mood, chance, protected
                               from bucket_facts where fact = ? order by id',
                             [ $bag{msg} ],
@@ -1522,7 +1523,7 @@ sub irc_on_public {
                         );
                         return;
                     } elsif ( $stats{users}{$chl}{$bag{who}}{last_lookup}[1] >
-                        &config("repeated_queries") )
+                        config("repeated_queries") )
                     {
                         Log "Ignoring $bag{who} who is asking '$bag{msg}'" .
                             " in $chl";
@@ -1534,7 +1535,7 @@ sub irc_on_public {
                 }
             }
 
-            &lookup( %bag, orig => $orig );
+            lookup( %bag, orig => $orig );
         }
     }
 }
@@ -1558,19 +1559,19 @@ sub db_success {
         if ( $res->{ERROR} eq 'Lost connection to the database server.' ) {
             Report "DB Error: $res->{ERROR}  Restarting.";
             Log "DB Error: $res->{ERROR}";
-            &say( $channel => "Database lost.  Self-destruct initiated." );
+            say( $channel => "Database lost.  Self-destruct initiated." );
             $irc->yield( quit => "Eep, the house is on fire!" );
             return;
         }
         Report "DB Error: $res->{QUERY} -> $res->{ERROR}";
         Log "DB Error: $res->{QUERY} -> $res->{ERROR}";
         if ( $bag{chl} and $bag{addressed} ) {
-            &say( $bag{chl} =>
+            say( $bag{chl} =>
                   "Something is terribly wrong. I'll be back later." );
-            &say( $channel =>
+            say( $channel =>
 "Something's wrong with the database. Shutting up in $bag{chl} for an hour."
             );
-            &talking( $bag{chl}, time + 60 * 60 );
+            talking( $bag{chl}, time + 60 * 60 );
         }
         return;
     }
@@ -1581,7 +1582,7 @@ sub db_success {
         my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
         if (@rows) {
             my $pick = $rows[ rand @rows ];
-            &sql(
+            sql(
                 'select id, fact, verb, tidbit
                    from bucket_facts
                   where id = ?
@@ -1595,7 +1596,7 @@ sub db_success {
         $res->{RESULT} = undef;
     }
 
-    return if &signal_plugin( "db_success", {bag => \%bag, res => $res} );
+    return if signal_plugin( "db_success", {bag => \%bag, res => $res} );
 
     if ( $bag{cmd} eq 'fact' ) {
         my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
@@ -1607,14 +1608,14 @@ sub db_success {
                       . " is aliased to '$line{tidbit}'";
                     Log "Alias loop detected when '$line{fact}'"
                       . " is aliased to '$line{tidbit}'";
-                    &error( $bag{chl}, $bag{who} );
+                    error( $bag{chl}, $bag{who} );
                     return;
                 }
                 $bag{aliases}{$line{tidbit}} = 1;
                 $bag{alias_chain} .= "'$line{fact}' => ";
 
                 Log "Following alias '$line{fact}' -> '$line{tidbit}'";
-                &lookup( %bag, msg => $line{tidbit} );
+                lookup( %bag, msg => $line{tidbit} );
                 return;
             }
 
@@ -1628,32 +1629,32 @@ sub db_success {
 
          # if we're just idle chatting, replace any $who reference with $someone
             if ( $bag{idle} ) {
-                $bag{who} = &someone( $bag{chl} );
+                $bag{who} = someone( $bag{chl} );
             }
 
             $line{tidbit} =
-              &expand( $bag{who}, $bag{chl}, $line{tidbit}, $bag{editable},
+              expand( $bag{who}, $bag{chl}, $line{tidbit}, $bag{editable},
                 $bag{to} );
             return unless $line{tidbit};
 
             if ( $line{verb} eq '<reply>' ) {
-                &say( $bag{chl} => $line{tidbit} );
+                say( $bag{chl} => $line{tidbit} );
             } elsif ( $line{verb} eq '\'s' ) {
-                &say( $bag{chl} => "$bag{orig}'s $line{tidbit}" );
+                say( $bag{chl} => "$bag{orig}'s $line{tidbit}" );
             } elsif ( $line{verb} eq '<action>' ) {
-                &do( $bag{chl} => $line{tidbit} );
+                main::do( $bag{chl} => $line{tidbit} );
             } else {
                 if ( lc $bag{msg} eq lc $nick and lc $line{verb} eq 'is' ) {
                     $bag{msg}   = 'I';
                     $line{verb} = 'am';
                 }
-                &say( $bag{chl} => "$bag{msg} $line{verb} $line{tidbit}" );
+                say( $bag{chl} => "$bag{msg} $line{verb} $line{tidbit}" );
             }
             return;
         } elsif ( $bag{random_retry} ) {
             my $where = $bag{random_where} || '1';
             my $ph    = ref $bag{random_ph} eq 'ARRAY' ? $bag{random_ph} : [];
-            &sql(
+            sql(
                 "select id, fact, verb, tidbit
                    from bucket_facts
                   where $where
@@ -1671,7 +1672,7 @@ sub db_success {
         } elsif ( defined $bag{msg}
             and $bag{msg} =~ s/^what is |^what's |^the //i )
         {
-            &lookup(%bag);
+            lookup(%bag);
             return;
         }
 
@@ -1695,7 +1696,7 @@ sub db_success {
 
             if ( $tidbit =~ /=~/ and not $forced ) {
                 Log "Not learning what looks like a botched =~ query";
-                &say( $bag{chl} => "$bag{who}: Fix your =~ command." );
+                say( $bag{chl} => "$bag{who}: Fix your =~ command." );
                 return;
             }
 
@@ -1723,29 +1724,29 @@ sub db_success {
                     $fact =~ s/ is$//;
                 }
             }
-            $fact = &trim($fact);
+            $fact = trim($fact);
 
-            if (    &config("your_mom_is")
+            if (    config("your_mom_is")
                 and not $bag{op}
                 and $verb eq 'is'
-                and rand(100) < &config("your_mom_is") )
+                and rand(100) < config("your_mom_is") )
             {
                 $tidbit =~ s/\W+$//;
-                &say( $bag{chl} => "$bag{who}: Your mom is $tidbit!" );
+                say( $bag{chl} => "$bag{who}: Your mom is $tidbit!" );
                 return;
             }
 
             if ( lc $fact eq lc $bag{who} or lc $fact eq lc "$bag{who} quotes" )
             {
                 Log "Not allowing $bag{who} to edit his own factoid";
-                &say( $bag{chl} =>
+                say( $bag{chl} =>
                       "Please don't edit your own factoids, $bag{who}." );
                 return;
             }
 
-            $fact = &decommify($fact);
+            $fact = decommify($fact);
             Log "Learning '$fact' '$verb' '$tidbit'";
-            &sql(
+            sql(
                 'select id, tidbit from bucket_facts
                   where fact = ? and verb = "<alias>"',
                 [$fact],
@@ -1770,15 +1771,15 @@ sub db_success {
           )
         {
             my ( $inter, $member, $verb, $more ) = ( $1, $2, $3, $4 );
-            if ( &DEBUG or $irc->is_channel_member( $bag{chl}, $member ) ) {
+            if ( DEBUG() or $irc->is_channel_member( $bag{chl}, $member ) ) {
                 Log "Looking up $member($verb) + "
                   . ( defined $more ? $more : "" );
-                &lookup(
+                lookup(
                     %bag,
                     editable => 0,
                     msg      => $member,
                     orig     => $member,
-                    verb     => &s_form($verb),
+                    verb     => s_form($verb),
                     starts   => $more,
                 );
 
@@ -1800,37 +1801,37 @@ sub db_success {
                 next
                   if $num =~
                   /^(?:0[xX][0-9a-fA-F_]+|[0-9_]+(?:\.[0-9_]*)?(?:[eE][+-]?[0-9_]+)?|\.[0-9_]+(?:[eE][+-]?[0-9_]+)?)$/;
-                &error( $bag{chl}, $bag{who} );
+                error( $bag{chl}, $bag{who} );
                 return;
             }
 
             Log " -> eval_math($exp)";
-            my $res = eval { &eval_math($exp) };
+            my $res = eval { eval_math($exp) };
             my $err = $@;
             if ( defined $res and not $err ) {
                 Log "-> $res";
                 if ( length "$res" < 400 ) {
-                    &say( $bag{chl} => "$bag{who}: $res" );
+                    say( $bag{chl} => "$bag{who}: $res" );
                 } elsif ( ref $res and $res->can("accuracy") ) {
                     $res->accuracy(400);
-                    &say(   $bag{chl} => "$bag{who}: "
+                    say(   $bag{chl} => "$bag{who}: "
                           . $res->mantissa() . "e"
                           . $res->exponent() );
                 } else {
-                    &say( $bag{chl} => "$bag{who}: " . sprintf( "%.15g", $res ) );
+                    say( $bag{chl} => "$bag{who}: " . sprintf( "%.15g", $res ) );
                 }
             } elsif ($err) {
                 $err =~ s/ at .*//s;
                 $err =~ s/\s+$//;
-                &say( $bag{chl} => "Sorry, $bag{who}, there was an error: $err" );
+                say( $bag{chl} => "Sorry, $bag{who}, there was an error: $err" );
             } else {
-                &error( $bag{chl}, $bag{who} );
+                error( $bag{chl}, $bag{who} );
             }
             return;
         } else {
-            return if &signal_plugin( "empty_lookup", \%bag );
+            return if signal_plugin( "empty_lookup", \%bag );
             if ( $bag{addressed} ) {
-                &error( $bag{chl}, $bag{who} );
+                error( $bag{chl}, $bag{who} );
                 return;
             }
         }
@@ -1841,39 +1842,39 @@ sub db_success {
             $stats{say}++;
             $msg =~ s/\W+$//;
             $msg .= "!";
-            &say( $bag{chl} => ucfirst $msg );
+            say( $bag{chl} => ucfirst $msg );
         } elsif ( $bag{orig} =~ /^(?:Do you|Does anyone) know (\w+)/i
             and $1 !~ /^(?:who|of|if|why|where|what|when|whose|how)$/i )
         {
             $stats{hum}++;
-            &say( $bag{chl} => "No, but if you hum a few bars I can fake it" );
-        } elsif ( &config("max_sub_length")
-            and length( $bag{orig} ) < &config("max_sub_length")
+            say( $bag{chl} => "No, but if you hum a few bars I can fake it" );
+        } elsif ( config("max_sub_length")
+            and length( $bag{orig} ) < config("max_sub_length")
             and $bag{orig} =~ s/(\w+)-ass (\w+)/$1 ass-$2/ )
         {
             $stats{ass}++;
-            &say( $bag{chl} => $bag{orig} );
-        } elsif ( &config("max_sub_length")
-            and length( $bag{orig} ) < &config("max_sub_length")
-            and rand(100) < &config("the_fucking")
+            say( $bag{chl} => $bag{orig} );
+        } elsif ( config("max_sub_length")
+            and length( $bag{orig} ) < config("max_sub_length")
+            and rand(100) < config("the_fucking")
             and $bag{orig} =~ s/\bthe fucking\b/fucking the/ )
         {
             $stats{fucking}++;
-            &say( $bag{chl} => $bag{orig} );
+            say( $bag{chl} => $bag{orig} );
         } elsif (
-            &config("max_sub_length")
-            and length( $bag{orig} ) < &config("max_sub_length")
+            config("max_sub_length")
+            and length( $bag{orig} ) < config("max_sub_length")
             and $bag{orig} !~ /extra|except/
-            and rand(100) < &config("ex_to_sex")
+            and rand(100) < config("ex_to_sex")
             and (  $bag{orig} =~ s/\ban ex/a sex/
                 or $bag{orig} =~ s/\bex/sex/ )
           )
         {
             $stats{sex}++;
             if ( $bag{type} eq 'irc_ctcp_action' ) {
-                &do( $bag{chl} => $bag{orig} );
+                main::do( $bag{chl} => $bag{orig} );
             } else {
-                &say( $bag{chl} => $bag{orig} );
+                say( $bag{chl} => $bag{orig} );
             }
         } elsif (
             $bag{orig} !~ /\?\s*$/
@@ -1899,14 +1900,14 @@ sub db_success {
             $item =~ s/[ .?!]+$//;
             $item =~ s/\$+([a-zA-Z])/$1/g;
 
-            my ( $rc, @dropped ) = &put_item( $item, 0 );
+            my ( $rc, @dropped ) = put_item( $item, 0 );
             if ( $rc == 1 ) {
-                &cached_reply( $bag{chl}, $bag{who}, $item, "takes item" );
+                cached_reply( $bag{chl}, $bag{who}, $item, "takes item" );
             } elsif ( $rc == 2 ) {
-                &cached_reply( $bag{chl}, $bag{who}, [ $item, @dropped ],
+                cached_reply( $bag{chl}, $bag{who}, [ $item, @dropped ],
                     "pickup full" );
             } elsif ( $rc == -1 ) {
-                &cached_reply( $bag{chl}, $bag{who}, $item, "duplicate item" );
+                cached_reply( $bag{chl}, $bag{who}, $item, "duplicate item" );
                 return;
             } else {
                 Log "&put_item($item) returned weird value: $rc";
@@ -1914,16 +1915,16 @@ sub db_success {
             }
 
             Log "Taking $item from $bag{who}: " . join ", ", @inventory;
-            &sql(
+            sql(
                 'insert ignore into bucket_items (what, user, channel)
                          values (?, ?, ?)',
                 [ $item, $bag{who}, $bag{chl} ]
             );
-            &random_item_cache( $_[KERNEL] );
+            random_item_cache( $_[KERNEL] );
         } else {    # lookup band name!
-            if (    &config("band_name")
+            if (    config("band_name")
                 and $bag{type} eq 'irc_public'
-                and rand(100) < &config("band_name")
+                and rand(100) < config("band_name")
                 and $bag{orig} !~ m{https?://}i )
             {
                 my $name = $bag{orig};
@@ -1941,7 +1942,7 @@ sub db_success {
                         and @words == 3
                         and $name !~ /\b[ha]{2,}\b/i )
                     {
-                        &sql(
+                        sql(
                             'select value
                               from bucket_values left join bucket_vars
                                    on bucket_vars.id = bucket_values.var_id
@@ -1976,7 +1977,7 @@ sub db_success {
         my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
         my ( @small, @large );
         foreach my $line (@lines) {
-            if ( $line->{num} > &config("value_cache_limit") ) {
+            if ( $line->{num} > config("value_cache_limit") ) {
                 push @large, $line->{name};
             } else {
                 push @small, $line->{name};
@@ -1988,7 +1989,7 @@ sub db_success {
         if (@small) {
 
             # load the smaller variables
-            &sql(
+            sql(
                 'select vars.id id, name, perms, type, value
                   from bucket_vars vars
                        left join bucket_values vals
@@ -2002,14 +2003,14 @@ sub db_success {
 
         # make note of the larger variables, and preload a cache
         foreach my $var (@large) {
-            &_load_large_var( $var, 10 );
+            _load_large_var( $var, 10 );
         }
     } elsif ( $bag{cmd} eq 'load_vars_large_ids' ) {
         my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
-        my @ids = &_sample_ids( \@rows, $bag{limit} || 10 );
+        my @ids = _sample_ids( \@rows, $bag{limit} || 10 );
         return unless @ids;
 
-        &sql(
+        sql(
             'select vars.id id, name, perms, type, value
               from bucket_vars vars
                    join bucket_values vals
@@ -2055,49 +2056,49 @@ sub db_success {
         }
 
         Log "Loaded vars:",
-          &make_list(
+          make_list(
             map { "$_ (" . scalar( @{$replacables{$_}{vals}} ) . ")" }
             grep { exists $replacables{$_}{vals} }
             sort keys %replacables
           );
     } elsif ( $bag{cmd} eq 'dump_var' ) {
         unless ( ref $res->{RESULT} ) {
-            &say( $bag{chl} => "Sorry, $bag{who}, something went wrong!" );
+            say( $bag{chl} => "Sorry, $bag{who}, something went wrong!" );
             return;
         }
 
-        my $url = &config("www_url") . "/" . uri_escape("var_$bag{name}.txt");
-        if ( open( my $dump_fh, ">", &config("www_root") . "/var_$bag{name}.txt" ) ) {
+        my $url = config("www_url") . "/" . uri_escape("var_$bag{name}.txt");
+        if ( open( my $dump_fh, ">", config("www_root") . "/var_$bag{name}.txt" ) ) {
             my $count = 0;
             foreach ( @{$res->{RESULT}} ) {
                 print {$dump_fh} "$_->{value}\n";
                 $count++;
             }
             close $dump_fh;
-            &say( $bag{chl} =>
+            say( $bag{chl} =>
                   "$bag{who}: Here's the full list ( $count ): $url" );
         } else {
-            &say( $bag{chl} =>
+            say( $bag{chl} =>
                   "Sorry, $bag{who}, failed to dump out $bag{name}: $!" );
         }
     } elsif ( $bag{cmd} eq 'band_name' ) {
         my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
         unless ( $line{value} ) {
-            &check_band_name( \%bag );
+            check_band_name( \%bag );
         }
     } elsif ( $bag{cmd} eq 'band_name_words' ) {
         my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
         if ( @rows < 3 or grep { !$_->{lines} } @rows ) {
             Log "Not all words found in word2id, new band declared";
             $bag{elapsed} = time - ( $bag{start} || time );
-            &add_new_band( \%bag );
+            add_new_band( \%bag );
             return;
         }
 
         Log "Checking band name co-occurrence: "
           . join( ", ", map { "$_->{word}($_->{lines})" } @rows );
 
-        &sql(
+        sql(
             'select straight_join w1.line
                from word2line w1
                     join word2line w2 on w2.line = w1.line
@@ -2119,13 +2120,13 @@ sub db_success {
         Log "Found = $found";
         unless ($found) {
             $bag{elapsed} = time - ( $bag{start} || time );
-            &add_new_band( \%bag );
+            add_new_band( \%bag );
         }
     } elsif ( $bag{cmd} eq 'edit' ) {
         my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
 
         unless (@lines) {
-            &error( $bag{chl}, $bag{who} );
+            error( $bag{chl}, $bag{who} );
             return;
         }
 
@@ -2133,7 +2134,7 @@ sub db_success {
 
         if ( $lines[0]->{protected} and not $bag{op} ) {
             Log "$bag{who}: that factoid is protected";
-            &say( $bag{chl} => "Sorry, $bag{who}, that factoid is protected" );
+            say( $bag{chl} => "Sorry, $bag{who}, that factoid is protected" );
             return;
         }
 
@@ -2165,7 +2166,7 @@ sub db_success {
                 }
 
                 unless (
-                    &validate_factoid(
+                    validate_factoid(
                         {
                             %bag,
                             fact   => $fact,
@@ -2184,7 +2185,7 @@ sub db_success {
                 Log "$bag{who} edited $line->{fact}($line->{id}): "
                   . "New values: $fact";
 
-                &sql(
+                sql(
                     'update bucket_facts set verb=?, tidbit=?
                        where id=? limit 1',
                     [ $verb, $tidbit, $line->{id} ],
@@ -2197,24 +2198,24 @@ sub db_success {
                   . " in $bag{chl}: $line->{verb} $line->{tidbit}";
                 Log "$bag{who} deleted $line->{fact}($line->{id}):"
                   . " $line->{verb} $line->{tidbit}";
-                &sql(
+                sql(
                     'delete from bucket_facts where id=? limit 1',
                     [ $line->{id} ],
                 );
                 push @{$undo{$bag{chl}}[2]}, [ 'insert', {%$line} ];
             } else {
-                &error( $bag{chl}, $bag{who} );
+                error( $bag{chl}, $bag{who} );
                 Log "$bag{who}: $line->{fact} =~ s/// failed";
             }
 
             if ($gflag) {
                 next;
             }
-            &say( $bag{chl} => "Okay, $bag{who}, factoid updated." );
+            say( $bag{chl} => "Okay, $bag{who}, factoid updated." );
 
             if ( exists $fcache{lc $line->{fact}} ) {
                 Log "Updating cache for '$line->{fact}'";
-                &cache( $_[KERNEL], $line->{fact} );
+                cache( $_[KERNEL], $line->{fact} );
             }
             return;
         }
@@ -2225,21 +2226,21 @@ sub db_success {
             } else {
                 $count .= " matches";
             }
-            &say( $bag{chl} => "Okay, $bag{who}; $count." );
+            say( $bag{chl} => "Okay, $bag{who}; $count." );
 
             if ( exists $fcache{lc $bag{fact}} ) {
                 Log "Updating cache for '$bag{fact}'";
-                &cache( $_[KERNEL], $bag{fact} );
+                cache( $_[KERNEL], $bag{fact} );
             }
             return;
         }
 
-        &error( $bag{chl}, $bag{who} );
+        error( $bag{chl}, $bag{who} );
         Log "$bag{who}: $bag{fact} =~ s/// failed";
     } elsif ( $bag{cmd} eq 'forget' ) {
         my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
         unless ( keys %line ) {
-            &error( $bag{chl}, $bag{who} );
+            error( $bag{chl}, $bag{who} );
             Log "Nothing to forget in '$bag{id}'";
             return;
         }
@@ -2248,15 +2249,15 @@ sub db_success {
         Report "$bag{who} called forget to delete "
           . "'$line{fact}', '$line{verb}', '$line{tidbit}'";
         Log "forgetting $bag{fact}";
-        &sql( 'delete from bucket_facts where id=?', [ $line{id} ], );
-        &say(
+        sql( 'delete from bucket_facts where id=?', [ $line{id} ], );
+        say(
             $bag{chl} => "Okay, $bag{who}, forgot that",
             "$line{fact} $line{verb} $line{tidbit}"
         );
     } elsif ( $bag{cmd} eq 'delete_id' ) {
         my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
         unless ( $line{fact} ) {
-            &error( $bag{chl}, $bag{who} );
+            error( $bag{chl}, $bag{who} );
             Log "Nothing found in id $bag{fact}";
             return;
         }
@@ -2264,13 +2265,13 @@ sub db_success {
         $undo{$bag{chl}} = [ 'insert', $bag{who}, \%line, $bag{fact} ];
         Report "$bag{who} deleted '$line{fact}' (#$bag{fact}) in $bag{chl}";
         Log "deleting $bag{fact}";
-        &sql( 'delete from bucket_facts where id=?', [ $bag{fact} ], );
-        &say( $bag{chl} => "Okay, $bag{who}, deleted "
+        sql( 'delete from bucket_facts where id=?', [ $bag{fact} ], );
+        say( $bag{chl} => "Okay, $bag{who}, deleted "
               . "'$line{fact} $line{verb} $line{tidbit}'." );
     } elsif ( $bag{cmd} eq 'delete' ) {
         my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
         unless (@lines) {
-            &error( $bag{chl}, $bag{who} );
+            error( $bag{chl}, $bag{who} );
             Log "Nothing to delete in '$bag{fact}'";
             return;
         }
@@ -2278,10 +2279,10 @@ sub db_success {
         $undo{$bag{chl}} = [ 'insert', $bag{who}, \@lines, $bag{fact} ];
         Report "$bag{who} deleted '$bag{fact}' in $bag{chl}";
         Log "deleting $bag{fact}";
-        &sql( 'delete from bucket_facts where fact=?', [ $bag{fact} ], );
+        sql( 'delete from bucket_facts where fact=?', [ $bag{fact} ], );
         my $s = "";
         $s = "s" unless @lines == 1;
-        &say(   $bag{chl} => "Okay, $bag{who}, "
+        say(   $bag{chl} => "Okay, $bag{who}, "
               . scalar @lines
               . " factoid$s deleted." );
     } elsif ( $bag{cmd} eq 'unalias' ) {
@@ -2292,7 +2293,7 @@ sub db_success {
             $fact = $line{tidbit};
         }
 
-        &sql(
+        sql(
             'select id from bucket_facts where fact = ? and tidbit = ?',
             [ $fact, $bag{tidbit} ],
             {%bag, fact => $fact, cmd => "learn1", db_type => 'SINGLE',}
@@ -2300,11 +2301,11 @@ sub db_success {
     } elsif ( $bag{cmd} eq 'learn1' ) {
         my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
         if ( $line{id} ) {
-            &say( $bag{chl} => "$bag{who}: I already had it that way" );
+            say( $bag{chl} => "$bag{who}: I already had it that way" );
             return;
         }
 
-        &sql(
+        sql(
             'select protected from bucket_facts where fact = ?',
             [ $bag{fact} ],
             {%bag, cmd => "learn2", db_type => 'SINGLE',}
@@ -2315,7 +2316,7 @@ sub db_success {
             if ( $bag{op} ) {
                 unless ( $bag{forced} ) {
                     Log "$bag{who}: that factoid is protected (op, not forced)";
-                    &say( $bag{chl} =>
+                    say( $bag{chl} =>
                             "Sorry, $bag{who}, that factoid is protected.  "
                           . "Use <$bag{verb}> to override." );
                     return;
@@ -2324,19 +2325,19 @@ sub db_success {
                 Log "$bag{who}: overriding protection.";
             } else {
                 Log "$bag{who}: that factoid is protected";
-                &say( $bag{chl} =>
+                say( $bag{chl} =>
                       "Sorry, $bag{who}, that factoid is protected" );
                 return;
             }
         }
 
-        unless ( &validate_factoid( \%bag ) ) {
-            &say( $bag{chl} => "Sorry, $bag{who}, I can't do that." );
+        unless ( validate_factoid( \%bag ) ) {
+            say( $bag{chl} => "Sorry, $bag{who}, I can't do that." );
             return;
         }
 
         if ( lc $bag{verb} eq '<alias>' ) {
-            &say( $bag{chl} => "$bag{who}, please use the 'alias' command." );
+            say( $bag{chl} => "$bag{who}, please use the 'alias' command." );
             return;
         }
 
@@ -2345,7 +2346,7 @@ sub db_success {
             delete $bag{also};
         }
 
-        &sql(
+        sql(
             'insert bucket_facts (fact, verb, tidbit, protected)
                      values (?, ?, ?, ?)',
             [ $bag{fact}, $bag{verb}, $bag{tidbit}, $line{protected} || 0 ],
@@ -2374,28 +2375,28 @@ sub db_success {
         if ( $bag{ack} ) {
             $ack = $bag{ack};
         }
-        &say( $bag{chl} => $ack );
+        say( $bag{chl} => $ack );
 
         if ( exists $fcache{lc $bag{fact}} ) {
             Log "Updating cache for '$bag{fact}'";
-            &cache( $_[KERNEL], $bag{fact} );
+            cache( $_[KERNEL], $bag{fact} );
         }
     } elsif ( $bag{cmd} eq 'merge' ) {
         my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
         Report "$bag{who} merged in $bag{chl} '$bag{src}' with '$bag{dst}'";
         Log "$bag{who} merged '$bag{src}' with '$bag{dst}'";
         if ( @rows and grep { $_->{verb} eq '<alias>' } @rows ) {
-            &say( $bag{chl} => "Sorry, $bag{who}, those are already merged." );
+            say( $bag{chl} => "Sorry, $bag{who}, those are already merged." );
             return;
         }
 
         if (@rows) {
-            &sql( 'update ignore bucket_facts set fact=? where fact=?',
+            sql( 'update ignore bucket_facts set fact=? where fact=?',
                 [ $bag{dst}, $bag{src} ] );
-            &sql( 'delete from bucket_facts where fact=?', [ $bag{src} ] );
+            sql( 'delete from bucket_facts where fact=?', [ $bag{src} ] );
         }
 
-        &sql(
+        sql(
             'insert bucket_facts (fact, verb, tidbit, protected)
                      values (?, "<alias>", ?, 1)',
             [ $bag{src}, $bag{dst} ],
@@ -2418,23 +2419,23 @@ sub db_success {
             "merge of '$bag{src}' => '$bag{dst}'"
         ];
         if ( exists $fcache{lc $bag{src}} ) {
-            &cache( $_[KERNEL], $bag{src} );
+            cache( $_[KERNEL], $bag{src} );
         }
         if ( exists $fcache{lc $bag{dst}} ) {
-            &cache( $_[KERNEL], $bag{dst} );
+            cache( $_[KERNEL], $bag{dst} );
         }
-        &say( $bag{chl} => "Okay, $bag{who}." );
+        say( $bag{chl} => "Okay, $bag{who}." );
     } elsif ( $bag{cmd} eq 'alias1' ) {
         my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
         if ( $line{id} and $line{verb} ne '<alias>' ) {
-            &say( $bag{chl} => "Sorry, $bag{who}, "
+            say( $bag{chl} => "Sorry, $bag{who}, "
                   . "there is already a factoid for '$bag{src}'." );
             return;
         }
 
         Report "$bag{who} aliased in $bag{chl} '$bag{src}' to '$bag{dst}'";
         Log "$bag{who} aliased '$bag{src}' to '$bag{dst}'";
-        &sql(
+        sql(
             'insert bucket_facts (fact, verb, tidbit, protected)
                      values (?, "<alias>", ?, 1)',
             [ $bag{src}, $bag{dst} ],
@@ -2453,46 +2454,46 @@ sub db_success {
                 $report =~ s/\n//g;
                 $report =~ s/\$VAR1 = //;
                 $report =~ s/  +/ /g;
-                &say(   $bag{chl} => "$bag{who}: That was "
+                say(   $bag{chl} => "$bag{who}: That was "
                       . ( $stats{last_alias_chain}{$bag{chl}} || "" )
                       . "'$line{fact}' "
                       . "(#$bag{id}): $line{verb} $line{tidbit};  "
                       . "vars used: $report." );
             } else {
-                &say(   $bag{chl} => "$bag{who}: That was "
+                say(   $bag{chl} => "$bag{who}: That was "
                       . ( $stats{last_alias_chain}{$bag{chl}} || "" )
                       . "'$line{fact}' "
                       . "(#$bag{id}): $line{verb} $line{tidbit}" );
             }
         } else {
-            &say( $bag{chl} => "$bag{who}: No idea!" );
+            say( $bag{chl} => "$bag{who}: No idea!" );
         }
     } elsif ( $bag{cmd} eq 'lookup' ) {
         my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
 
         if ( $line{id} ) {
-            &say(   $bag{chl} => "$bag{who}: #$line{id} ('$line{fact}'): "
+            say(   $bag{chl} => "$bag{who}: #$line{id} ('$line{fact}'): "
                   . "$line{verb} $line{tidbit}" );
         } else {
-            &say( $bag{chl} => "$bag{who}: #$bag{id} doesn't exist!" )
+            say( $bag{chl} => "$bag{who}: #$bag{id} doesn't exist!" )
         }
     } elsif ( $bag{cmd} eq 'literal' ) {
         my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
 
         unless (@lines) {
             if ( $bag{addressed} ) {
-                &error( $bag{chl}, $bag{who}, "$bag{who}: " );
+                error( $bag{chl}, $bag{who}, "$bag{who}: " );
             }
             return;
         }
 
-        if ( $bag{page} ne "*" and $bag{page} > &config("literal_page_max") ) {
+        if ( $bag{page} ne "*" and $bag{page} > config("literal_page_max") ) {
             $bag{page} = "*";
         }
 
         if ( $lines[0]->{verb} eq "<alias>" ) {
             my $new_fact = $lines[0]->{tidbit};
-            &sql(
+            sql(
                 'select id, verb, tidbit, mood, chance, protected from
                   bucket_facts where fact = ? order by id',
                 [$new_fact],
@@ -2509,18 +2510,18 @@ sub db_success {
         }
 
         if (    $bag{page} eq '*'
-            and &config("www_url")
-            and &config("www_root")
-            and -w &config("www_root") )
+            and config("www_url")
+            and config("www_root")
+            and -w config("www_root") )
         {
             ( my $safe_fact = $bag{fact} ) =~ s/[^A-Za-z0-9._-]/_/g;
             $safe_fact =~ s/\.\.+/_/g;
             $safe_fact = substr( $safe_fact, 0, 200 );
             my $filename = "literal_${safe_fact}.txt";
-            my $url = &config("www_url") . "/" . uri_escape($filename);
+            my $url = config("www_url") . "/" . uri_escape($filename);
             Report
               "$bag{who} asked in $bag{chl} to dump out $bag{fact} -> $url";
-            if ( open( my $dump_fh, ">", &config("www_root") . "/$filename" ) )
+            if ( open( my $dump_fh, ">", config("www_root") . "/$filename" ) )
             {
                 if ( defined $bag{alias_to} ) {
                     print {$dump_fh} "Alias to $bag{alias_to}\n";
@@ -2535,12 +2536,12 @@ sub db_success {
                     print {$dump_fh} "\n";
                 }
                 close $dump_fh;
-                &say( $bag{chl} =>
+                say( $bag{chl} =>
                       "$bag{who}: Here's the full list ($count): $url" );
                 return;
             } else {
                 Log "Failed to write dump file: $!";
-                &error( $bag{chl}, $bag{who} );
+                error( $bag{chl}, $bag{who} );
                 return;
             }
         }
@@ -2584,7 +2585,7 @@ sub db_success {
         if (@lines) {
             $answer .= "|" . @lines . " more";
         }
-        &say( $bag{chl} => "$prefix $answer" );
+        say( $bag{chl} => "$prefix $answer" );
     } elsif ( $bag{cmd} eq 'stats1' ) {
         $stats{triggers} = $res->{RESULT}{c};
     } elsif ( $bag{cmd} eq 'stats2' ) {
@@ -2594,13 +2595,13 @@ sub db_success {
         $stats{stats_cached} = time;
     } elsif ( $bag{cmd} eq 'itemcache_ids' ) {
         my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
-        my @ids = &_sample_ids( \@rows, $bag{limit} || 20 );
+        my @ids = _sample_ids( \@rows, $bag{limit} || 20 );
         unless (@ids) {
             @random_items = ();
             return;
         }
 
-        &sql(
+        sql(
             'select what, user from bucket_items where id in ('
               . join( ",", map { "?" } @ids ) . ')',
             \@ids,
@@ -2621,7 +2622,7 @@ sub db_success {
             }
             delete $stats{preloaded_items};
 
-            &random_item_cache( $_[KERNEL] );
+            random_item_cache( $_[KERNEL] );
         }
     } elsif ( $bag{cmd} eq 'tla' ) {
         my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
@@ -2632,7 +2633,7 @@ sub db_success {
                 $bag{tla} =~ s/\W//g;
                 $stats{last_fact}{$bag{chl}} =
                   "a possible meaning of $bag{tla}.";
-                &say(
+                say(
                     $bag{chl} => "$bag{who}: " . join " ",
                     map { ucfirst }
                       split ' ', $pick->{value}
@@ -2646,9 +2647,9 @@ sub irc_start {
     Log "DB Connect...";
     $_[KERNEL]->post(
         db       => 'CONNECT',
-        DSN      => &config("db_dsn"),
-        USERNAME => &config("db_username"),
-        PASSWORD => &config("db_password"),
+        DSN      => config("db_dsn"),
+        USERNAME => config("db_username"),
+        PASSWORD => config("db_password"),
         EVENT    => 'db_success',
     );
 
@@ -2657,7 +2658,7 @@ sub irc_start {
     $irc->plugin_add( Connector => $_[HEAP]->{connector} );
 
     # find out which variables should be preloaded
-    &sql(
+    sql(
         'select name, count(value) num
           from bucket_vars vars
                left join bucket_values
@@ -2679,36 +2680,36 @@ sub irc_start {
         "uses reply"
       )
     {
-        &cache( $_[KERNEL], $reply );
+        cache( $_[KERNEL], $reply );
     }
-    &random_item_cache( $_[KERNEL] );
-    $stats{preloaded_items} = &config("inventory_preload");
+    random_item_cache( $_[KERNEL] );
+    $stats{preloaded_items} = config("inventory_preload");
 
     $irc->yield(
         connect => {
             Nick     => $nick,
-            Username => &config("username") || "bucket",
-            Ircname  => &config("irc_name") || "YABI",
-            Server   => &config("server") || "irc.foonetic.net",
-            Port     => &config("port") || "6667",
-            Password => &config("server_pass") || "",
-            Flood    => ( &config("flood_control") ? 0 : 1 ),
-            UseSSL   => &config("ssl") || 0,
-            useipv6  => &config("ipv6") || 0,
-            LocalAddr => &config("local_address")
+            Username => config("username") || "bucket",
+            Ircname  => config("irc_name") || "YABI",
+            Server   => config("server") || "irc.foonetic.net",
+            Port     => config("port") || "6667",
+            Password => config("server_pass") || "",
+            Flood    => ( config("flood_control") ? 0 : 1 ),
+            UseSSL   => config("ssl") || 0,
+            useipv6  => config("ipv6") || 0,
+            LocalAddr => config("local_address")
         }
     );
 
-    if (    &config("bucketlog")
-        and -f &config("bucketlog")
-        and open( $blog_fh, "<", &config("bucketlog") ) )
+    if (    config("bucketlog")
+        and -f config("bucketlog")
+        and open( $blog_fh, "<", config("bucketlog") ) )
     {
         seek( $blog_fh, 0, SEEK_END );
     }
 
     $_[KERNEL]->delay( heartbeat => 10 );
 
-    return if &signal_plugin( "start", {} );
+    return if signal_plugin( "start", {} );
 }
 
 sub irc_on_notice {
@@ -2717,21 +2718,21 @@ sub irc_on_notice {
 
     Log("Notice from $who: $msg");
 
-    return if &signal_plugin( "on_notice", {who => $who, msg => $msg} );
+    return if signal_plugin( "on_notice", {who => $who, msg => $msg} );
 
     return if $stats{identified};
     if (
-        lc $who eq lc &config("nickserv_nick")
+        lc $who eq lc config("nickserv_nick")
         and $msg =~ (
-              &config("nickserv_msg")
-            ? &config("nickserv_msg")
+              config("nickserv_msg")
+            ? config("nickserv_msg")
             : qr/Password accepted|(?:isn't|not) registered|You are now identified/
         )
       )
     {
         Log("Identified, joining $channel");
-        $irc->yield( mode => $nick => &config("user_mode") );
-        unless ( &config("hide_hostmask") ) {
+        $irc->yield( mode => $nick => config("user_mode") );
+        unless ( config("hide_hostmask") ) {
             $irc->yield( mode => $nick => "-x" );
         }
 
@@ -2744,7 +2745,7 @@ sub irc_on_nick {
     my ($who) = split /!/, $_[ARG0];
     my $newnick = $_[ARG1];
 
-    return if &signal_plugin( "on_nick", {who => $who, newnick => $newnick} );
+    return if signal_plugin( "on_nick", {who => $who, newnick => $newnick} );
 
     foreach my $chl (keys %{$stats{users}}) {
         next if $chl !~ /^#/ or not exists $stats{users}{$chl}{$who};
@@ -2754,34 +2755,34 @@ sub irc_on_nick {
     return unless exists $stats{users}{genders}{lc $who};
     $stats{users}{genders}{lc $newnick} =
       delete $stats{users}{genders}{lc $who};
-    &sql( "update ignore genders set nick=? where nick=? limit 1",
+    sql( "update ignore genders set nick=? where nick=? limit 1",
         [ $newnick, $who ] );
-    &load_gender($newnick);
+    load_gender($newnick);
 }
 
 sub irc_on_jointopic {
     my ( $chl, $topic ) = @{$_[ARG2]}[ 0, 1 ];
     $topic =~ s/ ARRAY\(0x\w+\)$//;
 
-    return if &signal_plugin( "jointopic", {chl => $chl, topic => $topic} );
+    return if signal_plugin( "jointopic", {chl => $chl, topic => $topic} );
 }
 
 sub irc_on_join {
     my ($who) = split /!/, $_[ARG0];
     my $chl = $_[ARG1];
 
-    return if &signal_plugin( "on_join", {who => $who, chl => $chl} );
+    return if signal_plugin( "on_join", {who => $who, chl => $chl} );
 
     return if exists $stats{users}{genders}{lc $who};
 
-    &load_gender($who);
+    load_gender($who);
 }
 
 sub irc_on_part {
     my ($who) = split /!/, $_[ARG0];
     my $chl = $_[ARG1];
 
-    return if &signal_plugin( "on_part", {who => $who, chl => $chl} );
+    return if signal_plugin( "on_part", {who => $who, chl => $chl} );
 
     delete $stats{users}{$chl}{$who};
 
@@ -2794,11 +2795,11 @@ sub irc_on_chan_sync {
     my $chl = $_[ARG0];
     Log "Sync done for $chl";
 
-    return if &signal_plugin( "on_chan_sync", {chl => $chl} );
+    return if signal_plugin( "on_chan_sync", {chl => $chl} );
 
-    if ( not &DEBUG and $chl eq $channel ) {
+    if ( not DEBUG() and $chl eq $channel ) {
         Log("Autojoining channels");
-        foreach my $chl ( &config("logchannel"), keys %{$config->{autojoin}} ) {
+        foreach my $chl ( config("logchannel"), keys %{$config->{autojoin}} ) {
             $irc->yield( join => $chl );
             Log("... $chl");
         }
@@ -2808,11 +2809,11 @@ sub irc_on_chan_sync {
 sub irc_on_connect {
     Log("Connected...");
 
-    return if &signal_plugin( "on_connect", {} );
+    return if signal_plugin( "on_connect", {} );
 
-    if ( &config("identify_before_autojoin") ) {
+    if ( config("identify_before_autojoin") ) {
         Log("Identifying...");
-        &say( nickserv => "identify $pass" );
+        say( nickserv => "identify $pass" );
     } else {
         Log("Skipping identify...");
         $stats{identified} = 1;
@@ -2824,7 +2825,7 @@ sub irc_on_connect {
 sub irc_on_disconnect {
     Log("Disconnected...");
 
-    return if &signal_plugin( "on_disconnect", {} );
+    return if signal_plugin( "on_disconnect", {} );
 
     if ( defined $log_fh ) {
         close $log_fh;
@@ -2840,13 +2841,13 @@ sub save {
 
 sub error {
     my ( $chl, $who, $prefix ) = @_;
-    &cached_reply( $chl, $who, $prefix, "don't know" );
+    cached_reply( $chl, $who, $prefix, "don't know" );
 }
 
 sub inventory {
     return "nothing" unless @inventory;
 
-    return &make_list(@inventory);
+    return make_list(@inventory);
 }
 
 sub cached_reply {
@@ -2882,7 +2883,7 @@ sub cached_reply {
         my @olditems = @$extra;
         $newitem = shift @olditems if $type eq 'pickup full';
 
-        my $olditems = &make_list(@olditems);
+        my $olditems = make_list(@olditems);
         if ( $tidbit =~ /\$item/i ) {
             $tidbit =~ s/\$item/$newitem/ig;
         }
@@ -2898,28 +2899,28 @@ sub cached_reply {
         }
 
         if ( $tidbit =~ /\$inventory/i ) {
-            $tidbit =~ s/\$inventory/&inventory/eg;
+            $tidbit =~ s/\$inventory/inventory()/eg;
         }
 
         $extra = "";
     }
 
-    $tidbit = &expand( $who, $chl, $tidbit, 0, undef );
+    $tidbit = expand( $who, $chl, $tidbit, 0, undef );
     return unless $tidbit;
 
     if ( $line->{verb} eq '<action>' ) {
-        &do( $chl => $tidbit );
+        main::do( $chl => $tidbit );
     } elsif ( $line->{verb} eq '<reply>' ) {
-        &say( $chl => $tidbit );
+        say( $chl => $tidbit );
     } else {
         $extra ||= "";
-        &say( $chl => "$extra$tidbit" );
+        say( $chl => "$extra$tidbit" );
     }
 }
 
 sub cache {
     my ( $kernel, $key ) = @_;
-    &sql( 'select verb, tidbit from bucket_facts where fact = ?',
+    sql( 'select verb, tidbit from bucket_facts where fact = ?',
         [$key], {cmd => "cache", key => $key, db_type => 'MULTIPLE'} );
 }
 
@@ -2927,18 +2928,18 @@ sub get_stats {
     my ($kernel) = @_;
 
     Log "Updating stats";
-    &sql( 'select count(distinct fact) c from bucket_facts',
+    sql( 'select count(distinct fact) c from bucket_facts',
         undef, {cmd => 'stats1', db_type => 'SINGLE'} );
-    &sql( 'select count(id) c from bucket_facts',
+    sql( 'select count(id) c from bucket_facts',
         undef, {cmd => 'stats2', db_type => 'SINGLE'} );
-    &sql( 'select count(id) c from bucket_items',
+    sql( 'select count(id) c from bucket_items',
         undef, {cmd => 'stats3', db_type => 'SINGLE'} );
 
     $stats{last_updated} = time;
 
     # check if the log file was moved, if so, reopen it
-    if ( &config("logfile") and not -f &config("logfile") ) {
-        &open_log;
+    if ( config("logfile") and not -f config("logfile") ) {
+        open_log();
         Log "Reopened log file";
     }
 }
@@ -2961,9 +2962,9 @@ sub tail {
 sub heartbeat {
     $_[KERNEL]->delay( heartbeat => 60 );
 
-    return if &signal_plugin( "heartbeat", {} );
+    return if signal_plugin( "heartbeat", {} );
 
-    if ( my $file_input = &config("file_input") ) {
+    if ( my $file_input = config("file_input") ) {
         if ( -f $file_input and rename $file_input, "$file_input.processing" ) {
             if ( open( my $fi_fh, "<", "$file_input.processing" ) ) {
                 while (<$fi_fh>) {
@@ -2971,26 +2972,26 @@ sub heartbeat {
                     my ( $output, $who, $msg ) = split ' ', $_, 3;
                     next unless defined $output and defined $msg;
                     if ( $output =~ m#^/#
-                        and not defined &_resolve_file_output_path($output) )
+                        and not defined _resolve_file_output_path($output) )
                     {
                         Log "Ignoring file_input line with disallowed output path '$output'";
                         next;
                     }
                     $msg =~ s/\s\s+/ /g;
                     $msg =~ s/^\s+|\s+$//g;
-                    $msg = &trim($msg);
+                    $msg = trim($msg);
 
                     Log "file input: $output, $who: $msg";
 
                     if ( $msg eq 'something random' ) {
-                        &lookup(
+                        lookup(
                             editable  => 0,
                             addressed => 1,
                             chl       => $output,
-                            who       => &someone($channel),
+                            who       => someone($channel),
                         );
                     } else {
-                        &lookup(
+                        lookup(
                             editable  => 0,
                             addressed => 1,
                             chl       => $output,
@@ -3006,12 +3007,12 @@ sub heartbeat {
         }
     }
 
-    my $chl = &DEBUG ? $channel : $mainchannel;
+    my $chl = DEBUG() ? $channel : $mainchannel;
     $last_activity{$chl} ||= time;
 
     return
-      if &config("random_wait") == 0
-      or time - $last_activity{$chl} < 60 * &config("random_wait");
+      if config("random_wait") == 0
+      or time - $last_activity{$chl} < 60 * config("random_wait");
 
     return if $stats{last_idle_time}{$chl} > $last_activity{$chl};
 
@@ -3027,7 +3028,7 @@ sub heartbeat {
     my %sources = (
         factoid => 1
     );
-    my $source = &config("idle_source");
+    my $source = config("idle_source");
 
     if ( $source eq 'random' ) {
         $source = ( keys %sources )[ rand keys %sources ];
@@ -3037,20 +3038,20 @@ sub heartbeat {
 
     if ( $source ne 'factoid' and ref $sources{$source} eq 'ARRAY' ) {
         Log "Looking up $source story";
-        return if &read_rss( $chl, @{$sources{$source}} );
+        return if read_rss( $chl, @{$sources{$source}} );
     }
 
-    &_idle_factoid($chl);
+    _idle_factoid($chl);
 }
 
 sub _idle_factoid {
     my ($chl) = @_;
 
-    &lookup(
+    lookup(
         chl          => $chl,
         who          => $nick,
         idle         => 1,
-        exclude_verb => [ split( ',', &config("random_exclude_verbs") ) ],
+        exclude_verb => [ split( ',', config("random_exclude_verbs") ) ],
     );
 }
 
@@ -3103,7 +3104,7 @@ sub clear_cache {
         foreach my $user ( keys %{$stats{users}{$channel}} ) {
             delete $stats{users}{$channel}{$user}
               if $stats{users}{$channel}{$user}{last_active} <
-              time - &config("user_activity_timeout");
+              time - config("user_activity_timeout");
         }
     }
 
@@ -3111,7 +3112,7 @@ sub clear_cache {
         foreach my $user ( keys %{$stats{last_talk}{$chl}} ) {
             if ( not $stats{last_talk}{$chl}{$user}{when}
                 or time - $stats{last_talk}{$chl}{$user}{when} >
-                &config("user_activity_timeout") )
+                config("user_activity_timeout") )
             {
                 if ( $stats{last_talk}{$chl}{$user}{count} > 20 ) {
                     Report "Clearing flood flag for $user in $chl";
@@ -3138,7 +3139,7 @@ sub _load_large_var {
     my ( $var, $limit ) = @_;
     $limit ||= 10;
 
-    &sql(
+    sql(
         'select vals.id
           from bucket_vars vars
                join bucket_values vals
@@ -3157,14 +3158,14 @@ sub _load_large_var {
 sub random_item_cache {
     my $kernel = shift;
     my $force  = shift;
-    my $limit  = &config("random_item_cache_size");
+    my $limit  = config("random_item_cache_size");
     $limit =~ s/\D//g;
 
     if ( not $force and @random_items >= $limit ) {
         return;
     }
 
-    &sql(
+    sql(
         "select id from bucket_items",
         undef,
         { cmd => "itemcache_ids", limit => $limit, db_type => 'MULTIPLE' }
@@ -3196,16 +3197,16 @@ sub put_item {
     if ($dup) {
         return -1;
     } else {
-        if (   ( $crafted and @inventory >= 2 * &config("inventory_size") )
-            or ( not $crafted and @inventory >= &config("inventory_size") ) )
+        if (   ( $crafted and @inventory >= 2 * config("inventory_size") )
+            or ( not $crafted and @inventory >= config("inventory_size") ) )
         {
 
-            my $dropping_rate = &config("item_drop_rate");
+            my $dropping_rate = config("item_drop_rate");
             my @drop;
-            while ( @inventory >= &config("inventory_size")
+            while ( @inventory >= config("inventory_size")
                 and $dropping_rate-- > 0 )
             {
-                push @drop, &get_item(1);
+                push @drop, get_item(1);
             }
 
             unless ($crafted) {
@@ -3274,7 +3275,7 @@ sub round_time {
     }
     $dt = int($dt);
 
-    $units .= &s($dt);
+    $units .= main::s($dt);
 
     return ( $dt, $units );
 }
@@ -3282,7 +3283,7 @@ sub round_time {
 sub _resolve_file_output_path {
     my ($target) = @_;
 
-    my $file_input = &config("file_input");
+    my $file_input = config("file_input");
     return undef unless defined $file_input and length $file_input;
     return undef unless defined $target and $target =~ m#^/#;
     return undef
@@ -3290,7 +3291,7 @@ sub _resolve_file_output_path {
       or $target =~ m{/$}
       or $target =~ m{(?:^|/)\.\.(?:/|$)};
 
-    my $allowed_dir = &config("file_output_dir") || dirname($file_input);
+    my $allowed_dir = config("file_output_dir") || dirname($file_input);
     my $real_dir    = abs_path($allowed_dir);
     return undef unless defined $real_dir and -d $real_dir;
     $real_dir =~ s{/$}{} unless $real_dir eq '/';
@@ -3316,11 +3317,11 @@ sub say {
     utf8::encode( $text ) if utf8::is_utf8( $text );
 
     my %data = ( chl => $chl, text => $text );
-    return if &signal_plugin( "say", \%data );
+    return if signal_plugin( "say", \%data );
     ( $chl, $text ) = ( $data{chl}, $data{text} );
 
     if ( $chl =~ m#^/# ) {
-        my $path = &_resolve_file_output_path($chl);
+        my $path = _resolve_file_output_path($chl);
         unless ( defined $path ) {
             Log "Refusing to write to disallowed file path '$chl'";
             return;
@@ -3343,9 +3344,9 @@ sub say_long {
     my $text = "@_";
 
     while ( length($text) > 300 and $text =~ s/(.{0,300})\s+(.*)/$2/ ) {
-        &say( $chl, $1 );
+        say( $chl, $1 );
     }
-    &say( $chl, $text ) if $text =~ /\S/;
+    say( $chl, $text ) if $text =~ /\S/;
 }
 
 sub do {
@@ -3356,11 +3357,11 @@ sub do {
     utf8::encode( $action ) if utf8::is_utf8( $action );
 
     my %data = ( chl => $chl, text => $action );
-    return if &signal_plugin( "do", \%data );
+    return if signal_plugin( "do", \%data );
     ( $chl, $action ) = ( $data{chl}, $data{text} );
 
     if ( $chl =~ m#^/# ) {
-        my $path = &_resolve_file_output_path($chl);
+        my $path = _resolve_file_output_path($chl);
         unless ( defined $path ) {
             Log "Refusing to write to disallowed file path '$chl'";
             return;
@@ -3381,7 +3382,7 @@ sub load_gender {
     my $who = shift;
 
     Log "Looking up ${who}'s gender...";
-    &sql( 'select gender from genders where nick = ? limit 1',
+    sql( 'select gender from genders where nick = ? limit 1',
         [$who], {cmd => 'load_gender', nick => $who, db_type => 'SINGLE'} );
 }
 
@@ -3391,16 +3392,16 @@ sub lookup {
     my $type;
     my @placeholders;
 
-    return if &signal_plugin( "lookup", \%params );
+    return if signal_plugin( "lookup", \%params );
 
     if ( exists $params{msg} ) {
         $sql          = "fact = ?";
         $type         = "single";
-        $params{msg}  = &decommify( $params{msg} );
+        $params{msg}  = decommify( $params{msg} );
         @placeholders = ( $params{msg} );
     } elsif ( exists $params{msgs} ) {
         $sql = "fact in (" . join( ", ", map { "?" } @{$params{msgs}} ) . ")";
-        @placeholders = map { &decommify($_) } @{$params{msgs}};
+        @placeholders = map { decommify($_) } @{$params{msgs}};
         $type = "multiple";
     } else {
         $sql  = "1";
@@ -3426,7 +3427,7 @@ sub lookup {
 
     if ( $type eq 'none' ) {
         my $extra = $sql eq '1' ? '' : "and $sql";
-        &sql(
+        sql(
             "select b.id, b.fact, b.verb, b.tidbit
                from bucket_facts b
                     join (select floor(rand() * coalesce(max(id), 1)) as rand_id
@@ -3452,7 +3453,7 @@ sub lookup {
         return;
     }
 
-    &sql(
+    sql(
         "select id from bucket_facts where $sql",
         \@placeholders,
         {
@@ -3486,18 +3487,18 @@ sub sql {
 sub expand {
     my ( $who, $chl, $msg, $editable, $to ) = @_;
 
-    return if &signal_plugin( "pre_expand", {tidbit => \$msg} );
+    return if signal_plugin( "pre_expand", {tidbit => \$msg} );
 
     my $gender = $stats{users}{genders}{lc $who};
     my $target = $who;
     while ( $msg =~ /(?<!\\)(\$who\b|\$\{who\})/i ) {
-        my $cased = &set_case( $1, $who );
+        my $cased = set_case( $1, $who );
         last unless $msg =~ s/(?<!\\)(?:\$who\b|\$\{who\})/$cased/i;
         $stats{last_vars}{$chl}{who} = $who;
     }
 
     while ( $msg =~ /(?<!\\)(\$channel\b|\$\{channel\})/i ) {
-        my $cased = &set_case( $1, $chl );
+        my $cased = set_case( $1, $chl );
         last unless $msg =~ s/(?<!\\)(?:\$channel\b|\$\{channel\})/$cased/i;
         $stats{last_vars}{$chl}{channel} = $chl;
     }
@@ -3505,8 +3506,8 @@ sub expand {
     if ( $msg =~ /(?<!\\)(?:\$someone\b|\$\{someone\})/i ) {
         $stats{last_vars}{$chl}{someone} = [];
         while ( $msg =~ /(?<!\\)(\$someone\b|\$\{someone\})/i ) {
-            my $rnick = &someone( $chl, $who, defined $to ? $to : () );
-            my $cased = &set_case( $1, $rnick );
+            my $rnick = someone( $chl, $who, defined $to ? $to : () );
+            my $cased = set_case( $1, $rnick );
             last unless $msg =~ s/\$someone\b|\$\{someone\}/$cased/i;
             push @{$stats{last_vars}{$chl}{someone}}, $rnick;
 
@@ -3517,9 +3518,9 @@ sub expand {
 
     while ( $msg =~ /(?<!\\)(\$to\b|\$\{to\})/i ) {
         unless ( defined $to ) {
-            $to = &someone( $chl, $who );
+            $to = someone( $chl, $who );
         }
-        my $cased = &set_case( $1, $to );
+        my $cased = set_case( $1, $to );
         last unless $msg =~ s/(?<!\\)(?:\$to\b|\$\{to\})/$cased/i;
         push @{$stats{last_vars}{$chl}{to}}, $to;
 
@@ -3532,8 +3533,8 @@ sub expand {
         my $giveflag = $2 || $3 ? "give" : "";
         if (@inventory) {
             my $give  = $editable && $giveflag;
-            my $item  = &get_item($give);
-            my $cased = &set_case( $1, $item );
+            my $item  = get_item($give);
+            my $cased = set_case( $1, $item );
             push @{$stats{last_vars}{$chl}{item}},
               $give ? "$item (given)" : $item;
             last
@@ -3554,21 +3555,21 @@ sub expand {
         if ($editable) {
             my $newitem = shift @random_items || 'bananas';
             if ( $keep eq 'new' ) {
-                my ( $rc, @dropped ) = &put_item( $newitem, 1 );
+                my ( $rc, @dropped ) = put_item( $newitem, 1 );
                 if ( $rc == 2 ) {
                     $stats{last_vars}{$chl}{dropped} = \@dropped;
-                    &cached_reply( $chl, $who, \@dropped, "drops item" );
+                    cached_reply( $chl, $who, \@dropped, "drops item" );
                     return;
                 }
             }
 
-            if (@random_items <= &config("random_item_cache_size") / 2) {
+            if (@random_items <= config("random_item_cache_size") / 2) {
               # force a cache update
               Log "Random item cache running low, forcing an update.";
               $stats{last_updated} = 0;
             }
 
-            my $cased = &set_case( $1, $newitem );
+            my $cased = set_case( $1, $newitem );
             last
               unless $msg =~
               s/(?<!\\)(?:\$${keep}item|\$\{${keep}item\})/$cased/i;
@@ -3593,7 +3594,7 @@ sub expand {
                     Log " => $g_v";
                 }
                 while ( $msg =~ /(?<!\\)(\$$gvar\b|\$\{$gvar\})/i ) {
-                    my $cased = &set_case( $1, $g_v );
+                    my $cased = set_case( $1, $g_v );
                     last unless $msg =~ s/\Q$1/$cased/g;
                 }
                 $stats{last_vars}{$chl}{$gvar} = $g_v;
@@ -3661,14 +3662,14 @@ sub expand {
           unless exists $stats{last_vars}{$chl}{$full};
         Log "full = $full, msg = $msg";
         while ( $msg =~ /((\ban? )?(?<!\\)\$(?:$full|{$full})(?:\b|$))/i ) {
-            my $replacement = &get_var( $record, $var, $conjugate );
-            $replacement = &set_case( $var, $replacement );
+            my $replacement = get_var( $record, $var, $conjugate );
+            $replacement = set_case( $var, $replacement );
             $replacement = A($replacement) if $2;
 
             if ( exists $record->{cache} and
-                 @{$record->{cache}} < (&config("var_limit") or 3) ) {
+                 @{$record->{cache}} < (config("var_limit") or 3) ) {
                 Log "Refilling cache for $var";
-                &_load_large_var( $var, 20 );
+                _load_large_var( $var, 20 );
             }
 
             if ( $2 and substr( $2, 0, 1 ) eq 'A' ) {
@@ -3842,7 +3843,7 @@ sub rss_response {
     unless ( $res and $res->is_success ) {
         my $status = $res ? $res->status_line : 'no response';
         Report "Failed when trying to read RSS from $url: $status";
-        &_idle_factoid($chl) if defined $chl;
+        _idle_factoid($chl) if defined $chl;
         return;
     }
 
@@ -3851,18 +3852,18 @@ sub rss_response {
     $body = $res->content unless defined $body;
 
     my ( $story, $link ) =
-      eval { &_parse_rss( $body, $url, $meta->{re}, $meta->{tag} ) };
+      eval { _parse_rss( $body, $url, $meta->{re}, $meta->{tag} ) };
     if ($@) {
         Report "Failed when trying to parse RSS from $url: $@";
-        &_idle_factoid($chl) if defined $chl;
+        _idle_factoid($chl) if defined $chl;
         return;
     }
 
     if ( defined $story and length $story ) {
-        &say( $chl => $story );
+        say( $chl => $story );
         $stats{last_fact}{$chl} = $link;
     } else {
-        &_idle_factoid($chl) if defined $chl;
+        _idle_factoid($chl) if defined $chl;
     }
 }
 
@@ -3884,7 +3885,7 @@ sub check_band_name {
     }
 
     Log "Executing band name word count (@trimmed_words)";
-    &sql(
+    sql(
         'select id, word, `lines`
            from word2id
           where word in (?, ?, ?)
@@ -3900,7 +3901,7 @@ sub check_band_name {
 
 sub add_new_band {
     my $bag = shift;
-    my $band_var = &config("band_var");
+    my $band_var = config("band_var");
     my $new_band = $bag->{stripped_name};
 
     if ( exists $replacables{$band_var}{vals} ) {
@@ -3908,7 +3909,7 @@ sub add_new_band {
     } else {
         push @{$replacables{$band_var}{cache}}, $new_band;
     }
-    &sql(
+    sql(
         'insert into bucket_values (var_id, value)
          values ( (select id from bucket_vars where name = ? limit 1), ?);',
         [ $band_var, $new_band ],
@@ -3917,13 +3918,13 @@ sub add_new_band {
 
     $bag->{name} =~ s/(^| )(\w)/$1\u$2/g;
     Report "Learned a new band name from $bag->{who} in $bag->{chl} ("
-      . join( " ", &round_time( $bag->{elapsed} ) )
+      . join( " ", round_time( $bag->{elapsed} ) )
       . "): $bag->{name}";
-    if ( &config("tumblr_name") > rand(100) ) {
-        &cached_reply( $bag->{chl}, $bag->{who}, $bag->{name},
+    if ( config("tumblr_name") > rand(100) ) {
+        cached_reply( $bag->{chl}, $bag->{who}, $bag->{name},
             "tumblr name reply" );
     } else {
-        &cached_reply( $bag->{chl}, $bag->{who}, $bag->{name},
+        cached_reply( $bag->{chl}, $bag->{who}, $bag->{name},
             "band name reply" );
     }
 }
@@ -3945,12 +3946,12 @@ sub config {
 }
 
 sub open_log {
-    if ( &config("logfile") ) {
+    if ( config("logfile") ) {
         my $logfile =
-          &DEBUG ? &config("logfile") . ".debug" : &config("logfile");
+          DEBUG() ? config("logfile") . ".debug" : config("logfile");
         close $log_fh if defined $log_fh;
         open( $log_fh, ">>", $logfile )
-          or die "Can't write " . &config("logfile") . ": $!";
+          or die "Can't write " . config("logfile") . ": $!";
         $log_fh->autoflush(1);    # see issue 74
         Log("Opened $logfile");
         print STDERR scalar localtime, " - @_\n";
@@ -3961,7 +3962,7 @@ sub open_log {
 sub load_plugin {
     my $name = shift;
 
-    my $plugin_dir = &config("plugin_dir");
+    my $plugin_dir = config("plugin_dir");
     unless ( defined $plugin_dir and length $plugin_dir ) {
         Log("Plugin directory not defined, can't load plugins.");
         return 0;
@@ -3976,7 +3977,7 @@ sub load_plugin {
 
     Log("Loading plugin: $name");
     if ( exists $stats{loaded_plugins}{$name} ) {
-        &unload_plugin($name);
+        unload_plugin($name);
     }
 
     my $plugin_path = "$plugin_dir/plugin.$name.pl";
@@ -4013,7 +4014,7 @@ sub load_plugin {
     } elsif (@signals) {
         Log("Registering signals: @signals");
         foreach my $signal (@signals) {
-            &register( $name, $signal );
+            register( $name, $signal );
         }
     }
 
@@ -4023,7 +4024,7 @@ sub load_plugin {
         Log("Error loading plugin commands: $@");
     } elsif (@commands) {
         Log( "Registering commands: ",
-            &make_list( map { $_->{label} } @commands ) );
+            make_list( map { $_->{label} } @commands ) );
         foreach my $command (@commands) {
             $command->{plugin} = $name;
             push @registered_commands, $command;
@@ -4035,7 +4036,7 @@ sub load_plugin {
     if ($@) {
         Log("Error loading plugin settings: $@");
     } elsif (%plugin_settings) {
-        Log( "Defined settings: ", &make_list( sort keys %plugin_settings ) );
+        Log( "Defined settings: ", make_list( sort keys %plugin_settings ) );
         $plugin_config_keys{$name} = {};
         while ( my ( $key, $value ) = each %plugin_settings ) {
             $plugin_config_keys{$name}{$key} = {
@@ -4046,7 +4047,7 @@ sub load_plugin {
         }
     }
 
-    &signal_plugin( "onload", {name => $name} );
+    signal_plugin( "onload", {name => $name} );
 
     $stats{loaded_plugins}{$name} = "@signals";
 
@@ -4059,8 +4060,8 @@ sub unload_plugin {
     return unless length $name;
 
     Log("Unloading plugin: $name");
-    &signal_plugin( "onunload", { name => $name } );
-    &unregister( $name, "*" );
+    signal_plugin( "onunload", { name => $name } );
+    unregister( $name, "*" );
 
     @registered_commands = grep { $_->{plugin} ne $name } @registered_commands;
 
@@ -4185,8 +4186,8 @@ sub validate_factoid {
 
     return 1 if $bag->{op};
 
-    if ( &config("var_limit") > 0 ) {
-        my $l = &config("var_limit");
+    if ( config("var_limit") > 0 ) {
+        my $l = config("var_limit");
         my @vars = (
             $bag->{tidbit} =~ /(?<!\\)\$(?:[a-zA-Z_]\w*|\{[a-zA-Z_]\w*\})/g );
         if ( @vars >= $l ) {
