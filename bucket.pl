@@ -1532,12 +1532,12 @@ sub db_success {
             }
 
             $stats{learn}++;
-            my $also = 0;
+            $bag{also} = 0;
             if ( $tidbit =~ s/^<(action|reply)>\s*// ) {
                 $verb = "<$1>";
             } elsif ( $verb eq 'is also' ) {
-                $also = 1;
-                $verb = 'is';
+                $bag{also} = 1;
+                $verb      = 'is';
             } elsif ($forced) {
                 $bag{forced} = 1;
                 if ( $verb ne '<action>' and $verb ne '<reply>' ) {
@@ -1545,7 +1545,7 @@ sub db_success {
                 }
 
                 if ( $fact =~ s/ is also$// ) {
-                    $also = 1;
+                    $bag{also} = 1;
                 } else {
                     $fact =~ s/ is$//;
                 }
