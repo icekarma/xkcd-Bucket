@@ -1349,14 +1349,12 @@ sub irc_on_public {
         my $pattern = "$1% $2% $3%";
         &sql(
             'select value
-              from bucket_values
-                   left join bucket_vars
-                   on var_id = bucket_vars.id
-              where name = ?  and value like ?
-              order by rand()
-              limit 1',
+              from bucket_vars
+                   join bucket_values
+                   on bucket_vars.id = bucket_values.var_id
+              where name = ? and value like ?',
             [ &config("band_var"), $pattern ],
-            {%bag, cmd => "tla", tla => $bag{msg}, db_type => 'SINGLE',}
+            {%bag, cmd => "tla", tla => $bag{msg}, db_type => 'MULTIPLE',}
         );
     } else {
         my $orig = $bag{msg};
@@ -1455,6 +1453,24 @@ sub db_success {
 
     return unless $bag{cmd};
 
+    if ( $bag{cmd} eq 'fact_pick' ) {
+        my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
+        if (@rows) {
+            my $pick = $rows[ rand @rows ];
+            &sql(
+                'select id, fact, verb, tidbit
+                   from bucket_facts
+                  where id = ?
+                  limit 1',
+                [ $pick->{id} ],
+                { %bag, cmd => 'fact', db_type => 'SINGLE' }
+            );
+            return;
+        }
+        $bag{cmd}      = 'fact';
+        $res->{RESULT} = undef;
+    }
+
     return if &signal_plugin( "db_success", {bag => \%bag, res => $res} );
 
     if ( $bag{cmd} eq 'fact' ) {
@@ -1510,7 +1526,27 @@ sub db_success {
                 &say( $bag{chl} => "$bag{msg} $line{verb} $line{tidbit}" );
             }
             return;
-        } elsif ( $bag{msg} =~ s/^what is |^what's |^the //i ) {
+        } elsif ( $bag{random_retry} ) {
+            my $where = $bag{random_where} || '1';
+            my $ph    = ref $bag{random_ph} eq 'ARRAY' ? $bag{random_ph} : [];
+            &sql(
+                "select id, fact, verb, tidbit
+                   from bucket_facts
+                  where $where
+                  order by id asc
+                  limit 1",
+                $ph,
+                {
+                    %bag,
+                    random_retry => 0,
+                    cmd          => 'fact',
+                    db_type      => 'SINGLE',
+                }
+            );
+            return;
+        } elsif ( defined $bag{msg}
+            and $bag{msg} =~ s/^what is |^what's |^the //i )
+        {
             &lookup(%bag);
             return;
         }
@@ -1842,18 +1878,22 @@ sub db_success {
 
         # make note of the larger variables, and preload a cache
         foreach my $var (@large) {
-            &sql(
-                'select vars.id id, name, perms, type, value
-                  from bucket_vars vars
-                       left join bucket_values vals
-                       on vars.id = vals.var_id
-                  where name = ?
-                  order by rand()
-                  limit 10',
-                [$var],
-                {cmd => "load_vars_large", db_type => 'MULTIPLE'}
-            );
+            &_load_large_var( $var, 10 );
         }
+    } elsif ( $bag{cmd} eq 'load_vars_large_ids' ) {
+        my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
+        my @ids = &_sample_ids( \@rows, $bag{limit} || 10 );
+        return unless @ids;
+
+        &sql(
+            'select vars.id id, name, perms, type, value
+              from bucket_vars vars
+                   join bucket_values vals
+                   on vars.id = vals.var_id
+              where vals.id in (' . join( ",", map { "?" } @ids ) . ')',
+            \@ids,
+            { cmd => "load_vars_large", db_type => 'MULTIPLE' }
+        );
     } elsif ( $bag{cmd} eq 'load_vars_large' ) {
         my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
 
@@ -2407,6 +2447,20 @@ sub db_success {
     } elsif ( $bag{cmd} eq 'stats3' ) {
         $stats{items}        = $res->{RESULT}{c};
         $stats{stats_cached} = time;
+    } elsif ( $bag{cmd} eq 'itemcache_ids' ) {
+        my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
+        my @ids = &_sample_ids( \@rows, $bag{limit} || 20 );
+        unless (@ids) {
+            @random_items = ();
+            return;
+        }
+
+        &sql(
+            'select what, user from bucket_items where id in ('
+              . join( ",", map { "?" } @ids ) . ')',
+            \@ids,
+            { cmd => "itemcache", db_type => 'MULTIPLE' }
+        );
     } elsif ( $bag{cmd} eq 'itemcache' ) {
         @random_items =
           ref $res->{RESULT} ? map { $_->{what} } @{$res->{RESULT}} : ();
@@ -2425,15 +2479,20 @@ sub db_success {
             &random_item_cache( $_[KERNEL] );
         }
     } elsif ( $bag{cmd} eq 'tla' ) {
-        if ( $res->{RESULT}{value} ) {
-            $stats{lookup_tla}++;
-            $bag{tla} =~ s/\W//g;
-            $stats{last_fact}{$bag{chl}} = "a possible meaning of $bag{tla}.";
-            &say(
-                $bag{chl} => "$bag{who}: " . join " ",
-                map { ucfirst }
-                  split ' ', $res->{RESULT}{value}
-            );
+        my @rows = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
+        if (@rows) {
+            my $pick = $rows[ rand @rows ];
+            if ( defined $pick->{value} ) {
+                $stats{lookup_tla}++;
+                $bag{tla} =~ s/\W//g;
+                $stats{last_fact}{$bag{chl}} =
+                  "a possible meaning of $bag{tla}.";
+                &say(
+                    $bag{chl} => "$bag{who}: " . join " ",
+                    map { ucfirst }
+                      split ' ', $pick->{value}
+                );
+            }
         }
     }
 }
@@ -2918,6 +2977,38 @@ sub clear_cache {
     }
 }
 
+sub _sample_ids {
+    my ( $rows, $limit ) = @_;
+    return () unless ref $rows eq 'ARRAY' and @$rows and $limit > 0;
+    my @ids = map { $_->{id} } @$rows;
+    my $n   = @ids < $limit ? scalar(@ids) : $limit;
+    for ( my $i = 0 ; $i < $n ; $i++ ) {
+        my $j = $i + int( rand( @ids - $i ) );
+        @ids[ $i, $j ] = @ids[ $j, $i ];
+    }
+    return @ids[ 0 .. $n - 1 ];
+}
+
+sub _load_large_var {
+    my ( $var, $limit ) = @_;
+    $limit ||= 10;
+
+    &sql(
+        'select vals.id
+          from bucket_vars vars
+               join bucket_values vals
+               on vars.id = vals.var_id
+          where vars.name = ?',
+        [$var],
+        {
+            cmd     => "load_vars_large_ids",
+            var     => $var,
+            limit   => $limit,
+            db_type => 'MULTIPLE',
+        }
+    );
+}
+
 sub random_item_cache {
     my $kernel = shift;
     my $force  = shift;
@@ -2928,8 +3019,11 @@ sub random_item_cache {
         return;
     }
 
-    &sql( "select what, user from bucket_items order by rand() limit $limit",
-        undef, {cmd => "itemcache", db_type => 'MULTIPLE'} );
+    &sql(
+        "select id from bucket_items",
+        undef,
+        { cmd => "itemcache_ids", limit => $limit, db_type => 'MULTIPLE' }
+    );
 }
 
 # here's the story.  put_item is called either when someone hands us a new
@@ -3185,19 +3279,46 @@ sub lookup {
         push @placeholders, "\%$params{search}\%";
     }
 
+    if ( $type eq 'none' ) {
+        my $extra = $sql eq '1' ? '' : "and $sql";
+        &sql(
+            "select b.id, b.fact, b.verb, b.tidbit
+               from bucket_facts b
+                    join (select floor(rand() * coalesce(max(id), 1)) as rand_id
+                            from bucket_facts) r
+              where b.id >= r.rand_id $extra
+              order by b.id asc
+              limit 1",
+            \@placeholders,
+            {
+                %params,
+                cmd          => "fact",
+                orig         => $params{orig} || $params{msg},
+                addressed    => $params{addressed} || 0,
+                editable     => $params{editable} || 0,
+                op           => $params{op} || 0,
+                type         => $params{type} || "irc_public",
+                random_retry => 1,
+                random_where => $sql,
+                random_ph    => \@placeholders,
+                db_type      => 'SINGLE',
+            }
+        );
+        return;
+    }
+
     &sql(
-        "select id, fact, verb, tidbit from bucket_facts
-          where $sql order by rand(" . int( rand(1e6) ) . ') limit 1',
+        "select id from bucket_facts where $sql",
         \@placeholders,
         {
             %params,
-            cmd       => "fact",
+            cmd       => "fact_pick",
             orig      => $params{orig} || $params{msg},
             addressed => $params{addressed} || 0,
             editable  => $params{editable} || 0,
             op        => $params{op} || 0,
             type      => $params{type} || "irc_public",
-            db_type   => 'SINGLE',
+            db_type   => 'MULTIPLE',
         }
     );
 }
@@ -3402,17 +3523,7 @@ sub expand {
             if ( exists $record->{cache} and
                  @{$record->{cache}} < (&config("var_limit") or 3) ) {
                 Log "Refilling cache for $var";
-                &sql(
-                    'select vars.id id, name, perms, type, value
-                      from bucket_vars vars
-                           left join bucket_values vals
-                           on vars.id = vals.var_id
-                      where name = ?
-                      order by rand()
-                      limit 20',
-                    [$var],
-                    {cmd => "load_vars_large", db_type => 'MULTIPLE'}
-                );
+                &_load_large_var( $var, 20 );
             }
 
             if ( $2 and substr( $2, 0, 1 ) eq 'A' ) {
