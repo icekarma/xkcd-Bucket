@@ -1916,6 +1916,8 @@ sub db_success {
             return;
         }
 
+        $bag{fact} = $lines[0]->{fact} unless defined $bag{fact};
+
         if ( $lines[0]->{protected} and not $bag{op} ) {
             Log "$bag{who}: that factoid is protected";
             &say( $bag{chl} => "Sorry, $bag{who}, that factoid is protected" );
@@ -1933,7 +1935,6 @@ sub db_success {
 
         foreach my $line (@lines) {
             my $fact = "$line->{verb} $line->{tidbit}";
-            $fact = "$line->{verb} $line->{tidbit}" if $line->{verb} =~ /<.*>/;
             if ($gflag) {
                 my $c;
                 next unless $c = $fact =~ s/(?$iflag:\Q$bag{old}\E)/$bag{new}/g;
