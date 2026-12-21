@@ -1592,12 +1592,14 @@ sub db_success {
                                    \s+ does
                                    \s+ (\S+) # nick
                                    \s+ (\w+) # verb
-                                   (?:.*) # more }xi
+                                   (?: \s+ (.*?) )? # more
+                                   [?\s]* $ }xi
           )
         {
             my ( $inter, $member, $verb, $more ) = ( $1, $2, $3, $4 );
             if ( &DEBUG or $irc->is_channel_member( $bag{chl}, $member ) ) {
-                Log "Looking up $member($verb) + $more";
+                Log "Looking up $member($verb) + "
+                  . ( defined $more ? $more : "" );
                 &lookup(
                     %bag,
                     editable => 0,
