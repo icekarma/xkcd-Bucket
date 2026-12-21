@@ -320,7 +320,9 @@ sub irc_on_public {
     }
 
     $bag{addressed} = 0;
-    if ( $type eq 'irc_msg' or $bag{msg} =~ s/^$nick[:,]\s*|,\s+$nick\W+$//i ) {
+    if ( $type eq 'irc_msg'
+        or $bag{msg} =~ s/^\Q$nick\E[:,]\s*|,\s+\Q$nick\E\W+$//i )
+    {
         $bag{addressed} = 1;
         $bag{to}        = $nick;
     } else {
@@ -1697,9 +1699,9 @@ sub db_success {
             $bag{orig} !~ /\?\s*$/
             and $bag{editable}
             and $bag{orig} =~ /^(?:
-                               puts \s (\S.+) \s in \s (the \s)? $nick\b
-                             | (?:gives|hands) \s $nick \s (\S.+)
-                             | (?:gives|hands) \s (\S.+) \s to $nick\b
+                               puts \s (\S.+) \s in \s (the \s)? \Q$nick\E(?=\W|$)
+                             | (?:gives|hands) \s \Q$nick\E \s (\S.+)
+                             | (?:gives|hands) \s (\S.+) \s to \Q$nick\E(?=\W|$)
                             )/ix
             or (
                     $bag{addressed}
