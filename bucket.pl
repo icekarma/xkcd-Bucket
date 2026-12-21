@@ -2216,10 +2216,7 @@ sub db_success {
         );
     } elsif ( $bag{cmd} eq 'cache' ) {
         my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
-        $fcache{lc $bag{key}} = [];
-        foreach my $line (@lines) {
-            $fcache{lc $bag{key}} = [@lines];
-        }
+        $fcache{lc $bag{key}} = \@lines;
         Log "Cached " . scalar(@lines) . " factoids for $bag{key}";
     } elsif ( $bag{cmd} eq 'report' ) {
         my %line = ref $res->{RESULT} ? %{$res->{RESULT}} : ();
@@ -2605,6 +2602,10 @@ sub inventory {
 
 sub cached_reply {
     my ( $chl, $who, $extra, $type ) = @_;
+    unless ( ref $fcache{$type} eq 'ARRAY' and @{$fcache{$type}} ) {
+        Log "No cached replies for '$type'";
+        return;
+    }
     my $line = $fcache{$type}[ rand( @{$fcache{$type}} ) ];
     Log "cached '$type' reply: $line->{verb} $line->{tidbit}";
 
