@@ -3816,7 +3816,9 @@ sub validate_factoid {
 
     if ( &config("var_limit") > 0 ) {
         my $l = &config("var_limit");
-        if ( $bag->{tidbit} =~ /(?:(?<!\\)\$[a-zA-Z_].+){$l}/ ) {
+        my @vars = (
+            $bag->{tidbit} =~ /(?<!\\)\$(?:[a-zA-Z_]\w*|\{[a-zA-Z_]\w*\})/g );
+        if ( @vars >= $l ) {
             Report("Too many variables in $bag->{tidbit}");
             return 0;
         }
