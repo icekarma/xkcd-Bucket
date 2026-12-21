@@ -2507,7 +2507,7 @@ sub irc_on_nick {
     return unless exists $stats{users}{genders}{lc $who};
     $stats{users}{genders}{lc $newnick} =
       delete $stats{users}{genders}{lc $who};
-    &sql( "update genders set nick=? where nick=? limit 1",
+    &sql( "update ignore genders set nick=? where nick=? limit 1",
         [ $newnick, $who ] );
     &load_gender($newnick);
 }
