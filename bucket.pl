@@ -1258,38 +1258,37 @@ sub irc_on_public {
         &cached_reply( $chl, $bag{who}, "", "list items" );
     } elsif (
         $addressed
-        and $bag{msg} =~ /^(?:(I|[-\w]+) \s (?:am|is)|
-                         I'm(?: an?)?) \s
-                       (
-                         male          |
-                         female        |
-                         androgynous   |
-                         inanimate     |
-                         full \s name  |
-                         random gender
-                       )\.?$/ix
-        or $bag{msg} =~ / ^(I|[-\w]+) \s (am|is) \s an? \s
-                       ( he | she | him | her | it )\.?$
-                     /ix
+        and (
+            $bag{msg} =~ /^(?:(I|[-\w]+) \s (?:am|is)|
+                             I'm(?: \s an?)?) \s
+                           (
+                             male          |
+                             female        |
+                             androgynous   |
+                             inanimate     |
+                             full \s name
+                           )\.?$/ix
+            or $bag{msg} =~ /^(I|[-\w]+) \s (am|is) \s an? \s
+                           ( he | she | him | her | it )\.?$
+                         /ix
+        )
       )
     {
         my ( $target, $gender, $pronoun ) = ( $1, $2, $3 );
-        if (    uc $target ne "I"
-            and lc $target ne lc $bag{who}
-            and not $operator )
-        {
+        $target = $bag{who} if !defined $target or uc $target eq 'I';
+
+        if ( lc $target ne lc $bag{who} and not $operator ) {
             &say( $chl =>
                   "$bag{who}, you should let $target set their own gender." );
             return;
         }
 
-        $target = $bag{who} if uc $target eq 'I';
-
         if ($pronoun) {
+            my $p = lc $pronoun;
             $gender = undef;
-            $gender = "male" if $pronoun eq 'him' or $pronoun eq 'he';
-            $gender = "female" if $pronoun eq 'her' or $pronoun eq 'she';
-            $gender = "inanimate" if $pronoun eq 'it';
+            $gender = "male"      if $p eq 'him' or $p eq 'he';
+            $gender = "female"    if $p eq 'her' or $p eq 'she';
+            $gender = "inanimate" if $p eq 'it';
 
             unless ($gender) {
                 &say( $chl => "Sorry, $bag{who}, I didn't understand that." );
@@ -1297,8 +1296,9 @@ sub irc_on_public {
             }
         }
 
+        $gender = lc $gender;
         Log "$bag{who} set ${target}'s gender to $gender";
-        $stats{users}{genders}{lc $target} = lc $gender;
+        $stats{users}{genders}{lc $target} = $gender;
         &sql( "replace genders (nick, gender) values (?, ?)",
             [ $target, $gender ] );
         &say( $chl => "Okay, $bag{who}" );
