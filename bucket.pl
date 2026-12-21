@@ -431,10 +431,12 @@ sub irc_on_public {
                    \s+(?:=~|~=)\s+   # match operator
                    s(\W)             # start match ($2 delimiter)
                      (               # $3 - string to replace
-                       [^\2]+        # anything but a delimiter
+                       (?:(?!\2).)+  # anything but a delimiter
                      )               # end of $3
                    \2                # separator
-                    (.*)             # $4 - text to replace with
+                     (               # $4 - text to replace with
+                       (?:(?!\2).)*  # anything but a delimiter
+                     )
                    \2
                    ([gi]*)           # $5 - i/g flags
                    \s* $             # trailing spaces
@@ -478,7 +480,7 @@ sub irc_on_public {
                    \s+(?:=~|~=)\s+   # match operator
                    (\W)              # start match (any delimiter, $2)
                      (               # $3 - string to search
-                       [^\2]+        # anything but a delimiter
+                       (?:(?!\2).)+  # anything but a delimiter
                      )               # end of $3
                    \2                # same delimiter that opened the match
             }x
