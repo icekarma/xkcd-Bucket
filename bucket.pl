@@ -3478,12 +3478,20 @@ sub check_band_name {
         }
     }
 
+    unless ( @words == 2 and defined $delayed ) {
+        Log "Not all words found in word2id, new band declared";
+        $bag->{elapsed} = time - $bag->{start};
+        &add_new_band($bag);
+        return;
+    }
+
     @words = sort { $a->{next_id} <=> $b->{next_id} } @words;
 
     my @union;
     Log "Finding union";
     while (1) {
         unless ( $words[0]->{next_id} and $words[1]->{next_id} ) {
+            $bag->{elapsed} = time - $bag->{start};
             &add_new_band($bag);
             return;
         }
@@ -3512,10 +3520,8 @@ sub check_band_name {
               . ( ",?" x ( @union - 1 ) )
               . ") limit 1" );
 
-        my $res = $sth->execute( $delayed->{id}, @union );
-        $found = $res > 0;
-    } else {
-        $found = 1;
+        $sth->execute( $delayed->{id}, @union );
+        $found = $sth->fetchrow_array ? 1 : 0;
     }
 
     Log "Found = $found";
