@@ -2808,7 +2808,7 @@ sub someone {
     my %nicks   = map { lc $_ => $_ } keys %{$stats{users}{$channel}};
 
     # we're never someone
-    delete $nicks{$nick};
+    delete $nicks{lc $nick};
 
     # ignore people who asked to be excluded
     if ( ref $config->{exclude} ) {
@@ -2817,7 +2817,7 @@ sub someone {
 
     # if we were supplied additional nicks to ignore, remove them
     foreach my $exclude (@exclude) {
-        delete $nicks{$exclude};
+        delete $nicks{lc $exclude} if defined $exclude;
     }
 
     return 'someone' unless keys %nicks;
