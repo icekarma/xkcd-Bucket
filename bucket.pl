@@ -3223,7 +3223,7 @@ sub expand {
     }
 
     my $oldmsg = "";
-    $stats{last_vars}{$chl} = {};
+    $stats{last_vars}{$chl} ||= {};
     while ( $oldmsg ne $msg
         and $msg =~ /(?<!\\)(?:\$([a-zA-Z_]\w+)|\$\{([a-zA-Z_]\w+)\})/ )
     {
