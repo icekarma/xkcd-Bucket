@@ -39,6 +39,7 @@ $Data::Dumper::Indent = 1;
 
 my $log_fh;
 my $blog_fh;
+my $rss_ua_spawned = 0;
 
 # try to load Math::BigFloat if possible
 my $math = "";
@@ -209,6 +210,7 @@ POE::Session->create(
         db_success       => \&db_success,
         delayed_post     => \&delayed_post,
         heartbeat        => \&heartbeat,
+        rss_response     => \&rss_response,
     },
 );
 
@@ -2829,15 +2831,16 @@ sub heartbeat {
 
     $stats{chatter_source}{$source}++;
 
-    if ( $source ne 'factoid' ) {
+    if ( $source ne 'factoid' and ref $sources{$source} eq 'ARRAY' ) {
         Log "Looking up $source story";
-        my ( $story, $url ) = &read_rss( @{$sources{$source}} );
-        if ($story) {
-            &say( $chl => $story );
-            $stats{last_fact}{$chl} = $url;
-            return;
-        }
+        return if &read_rss( $chl, @{$sources{$source}} );
     }
+
+    &_idle_factoid($chl);
+}
+
+sub _idle_factoid {
+    my ($chl) = @_;
 
     &lookup(
         chl          => $chl,
@@ -3479,37 +3482,131 @@ sub get_var {
 }
 
 sub read_rss {
-    my ( $url, $re, $tag ) = @_;
+    my ( $chl, $url, $re, $tag ) = @_;
 
     eval {
-        require LWP::Simple;
-        import LWP::Simple qw/$ua/;
+        require POE::Component::Client::HTTP;
+        require HTTP::Request;
+    };
+    if ($@) {
+        Report "Failed to load async HTTP client for RSS ($url): $@";
+        return 0;
+    }
+
+    unless ($rss_ua_spawned) {
+        POE::Component::Client::HTTP->spawn(
+            Alias   => 'rss_ua',
+            Agent   => "Bucket/$nick",
+            Timeout => 10,
+        );
+        $rss_ua_spawned = 1;
+    }
+
+    my $req = HTTP::Request->new( GET => $url );
+    POE::Kernel->post(
+        'rss_ua',
+        'request',
+        'rss_response',
+        $req,
+        { chl => $chl, url => $url, re => $re, tag => $tag },
+    );
+    return 1;
+}
+
+sub _parse_rss {
+    my ( $rss, $url, $re, $tag ) = @_;
+    return () unless defined $rss and length $rss;
+
+    my @items;
+    if ( eval { require XML::LibXML; 1 } ) {
+        my $parser = XML::LibXML->new(
+            no_network      => 1,
+            expand_entities => 0,
+            load_ext_dtd    => 0,
+        );
+        my $doc = $parser->load_xml( string => $rss );
+        foreach my $node ( $doc->findnodes('//channel/item') ) {
+            my ($desc_node) = $node->findnodes('./description');
+            next unless $desc_node;
+            my $desc = $desc_node->textContent;
+            my $link;
+            if ( defined $tag and length $tag ) {
+                my ($tag_node) =
+                  grep { $_->nodeName eq $tag } $node->childNodes;
+                $link = $tag_node ? $tag_node->textContent : undef;
+            }
+            push @items, { description => $desc, link => $link };
+        }
+    } else {
         require XML::Simple;
-
-        $LWP::Simple::ua->agent("Bucket/$nick");
-        $LWP::Simple::ua->timeout(10);
-        my $rss = LWP::Simple::get($url);
-        if ($rss) {
-            Log "Retrieved RSS";
-            my $xml = XML::Simple::XMLin($rss);
-            for ( 1 .. 5 ) {
-                if ( $xml and my $story = $xml->{channel}{item}[ rand(40) ] ) {
-                    $story->{description} =
-                      HTML::Entities::decode_entities( $story->{description} );
-                    $story->{description} =~ s/$re//isg if $re;
-                    next if $url =~ /twitter/ and $story->{description} =~ /^@/;
-                    next if length $story->{description} > 400;
-                    next if $story->{description} =~ /\[\.\.\.\]/;
-
-                    return ( $story->{description}, $story->{$tag} );
-                }
+        my $xml = XML::Simple::XMLin( $rss, ForceArray => ['item'] );
+        if (    $xml
+            and ref $xml->{channel} eq 'HASH'
+            and ref $xml->{channel}{item} eq 'ARRAY' )
+        {
+            foreach my $item ( @{$xml->{channel}{item}} ) {
+                next unless ref $item eq 'HASH' and defined $item->{description};
+                my $desc = ref $item->{description} ? '' : $item->{description};
+                my $link =
+                  ( defined $tag
+                      and defined $item->{$tag}
+                      and not ref $item->{$tag} )
+                  ? $item->{$tag}
+                  : undef;
+                push @items, { description => $desc, link => $link };
             }
         }
-    };
+    }
 
+    return () unless @items;
+
+    for ( 1 .. 5 ) {
+        my $story = $items[ rand @items ];
+        my $desc  = HTML::Entities::decode_entities( $story->{description} );
+        $desc =~ s/$re//isg if $re;
+        next if $url =~ /twitter/ and $desc =~ /^@/;
+        next if length $desc > 400;
+        next if $desc =~ /\[\.\.\.\]/;
+
+        return ( $desc, $story->{link} );
+    }
+
+    return ();
+}
+
+sub rss_response {
+    my ( $request_packet, $response_packet ) = @_[ ARG0, ARG1 ];
+    my $meta = ( ref $request_packet eq 'ARRAY' && ref $request_packet->[1] eq 'HASH' )
+      ? $request_packet->[1]
+      : {};
+    my $res = ( ref $response_packet eq 'ARRAY' ) ? $response_packet->[0] : undef;
+    my $chl = $meta->{chl};
+    my $url = defined $meta->{url} ? $meta->{url} : '(unknown)';
+
+    unless ( $res and $res->is_success ) {
+        my $status = $res ? $res->status_line : 'no response';
+        Report "Failed when trying to read RSS from $url: $status";
+        &_idle_factoid($chl) if defined $chl;
+        return;
+    }
+
+    Log "Retrieved RSS";
+    my $body = $res->can('decoded_content') ? $res->decoded_content : $res->content;
+    $body = $res->content unless defined $body;
+
+    my ( $story, $link ) =
+      eval { &_parse_rss( $body, $url, $meta->{re}, $meta->{tag} ) };
     if ($@) {
-        Report "Failed when trying to read RSS from $url: $@";
-        return ();
+        Report "Failed when trying to parse RSS from $url: $@";
+        &_idle_factoid($chl) if defined $chl;
+        return;
+    }
+
+    if ( defined $story and length $story ) {
+        &say( $chl => $story );
+        $stats{last_fact}{$chl} = $link;
+    } else {
+        &_idle_factoid($chl) if defined $chl;
     }
 }
 
