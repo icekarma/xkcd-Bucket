@@ -2266,14 +2266,14 @@ sub db_success {
             and &config("www_root")
             and -w &config("www_root") )
         {
-            my $url =
-              &config("www_url") . "/" . uri_escape("literal_$bag{fact}.txt");
+            ( my $safe_fact = $bag{fact} ) =~ s/[^A-Za-z0-9._-]/_/g;
+            $safe_fact =~ s/\.\.+/_/g;
+            $safe_fact = substr( $safe_fact, 0, 200 );
+            my $filename = "literal_${safe_fact}.txt";
+            my $url = &config("www_url") . "/" . uri_escape($filename);
             Report
               "$bag{who} asked in $bag{chl} to dump out $bag{fact} -> $url";
-            if (
-                open( DUMP, ">", &config("www_root") . "/literal_$bag{fact}.txt"
-                )
-              )
+            if ( open( DUMP, ">", &config("www_root") . "/$filename" ) )
             {
                 if ( defined $bag{alias_to} ) {
                     print DUMP "Alias to $bag{alias_to}\n";
