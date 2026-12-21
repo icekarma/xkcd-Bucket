@@ -35,6 +35,9 @@ use HTML::Entities;
 use URI::Escape;
 $Data::Dumper::Indent = 1;
 
+my $log_fh;
+my $blog_fh;
+
 # try to load Math::BigFloat if possible
 my $math = "";
 eval { require Math::BigFloat; };
@@ -212,8 +215,8 @@ print "POE::Kernel has left the building.\n";
 
 sub Log {
     print scalar localtime, " - @_\n";
-    if ( &config("logfile") ) {
-        print LOG scalar localtime, " - @_\n";
+    if ( defined $log_fh ) {
+        print {$log_fh} scalar localtime, " - @_\n";
     }
 }
 
@@ -869,14 +872,14 @@ sub irc_on_public {
         # get the last modified time for any bit of the code
         my $mtime = ( stat($0) )[9];
         my $dir   = &config("plugin_dir");
-        if ( $dir and opendir( PLUGINS, $dir ) ) {
-            foreach my $file ( readdir(PLUGINS) ) {
+        if ( $dir and opendir( my $plugins_dh, $dir ) ) {
+            foreach my $file ( readdir($plugins_dh) ) {
                 next unless $file =~ /^plugin\.\w+\.pl$/;
                 if ( $mtime < ( stat("$dir/$file") )[9] ) {
                     $mtime = ( stat(_) )[9];
                 }
             }
-            closedir PLUGINS;
+            closedir $plugins_dh;
         }
 
         my ( $mod,   $modu )  = &round_time( time - $mtime );
@@ -1896,13 +1899,13 @@ sub db_success {
         }
 
         my $url = &config("www_url") . "/" . uri_escape("var_$bag{name}.txt");
-        if ( open( DUMP, ">", &config("www_root") . "/var_$bag{name}.txt" ) ) {
+        if ( open( my $dump_fh, ">", &config("www_root") . "/var_$bag{name}.txt" ) ) {
             my $count = 0;
             foreach ( @{$res->{RESULT}} ) {
-                print DUMP "$_->{value}\n";
+                print {$dump_fh} "$_->{value}\n";
                 $count++;
             }
-            close DUMP;
+            close $dump_fh;
             &say( $bag{chl} =>
                   "$bag{who}: Here's the full list ( $count ): $url" );
         } else {
@@ -2328,21 +2331,21 @@ sub db_success {
             my $url = &config("www_url") . "/" . uri_escape($filename);
             Report
               "$bag{who} asked in $bag{chl} to dump out $bag{fact} -> $url";
-            if ( open( DUMP, ">", &config("www_root") . "/$filename" ) )
+            if ( open( my $dump_fh, ">", &config("www_root") . "/$filename" ) )
             {
                 if ( defined $bag{alias_to} ) {
-                    print DUMP "Alias to $bag{alias_to}\n";
+                    print {$dump_fh} "Alias to $bag{alias_to}\n";
                 }
                 my $count = @lines;
                 while ( my $fact = shift @lines ) {
                     if ( $bag{op} ) {
-                        print DUMP "#$fact->{id}\t";
+                        print {$dump_fh} "#$fact->{id}\t";
                     }
 
-                    print DUMP join "\t", $fact->{verb}, $fact->{tidbit};
-                    print DUMP "\n";
+                    print {$dump_fh} join "\t", $fact->{verb}, $fact->{tidbit};
+                    print {$dump_fh} "\n";
                 }
-                close DUMP;
+                close $dump_fh;
                 &say( $bag{chl} =>
                       "$bag{who}: Here's the full list ($count): $url" );
                 return;
@@ -2488,10 +2491,11 @@ sub irc_start {
         }
     );
 
-    if ( &config("bucketlog") and -f &config("bucketlog") and open BLOG,
-        &config("bucketlog") )
+    if (    &config("bucketlog")
+        and -f &config("bucketlog")
+        and open( $blog_fh, "<", &config("bucketlog") ) )
     {
-        seek BLOG, 0, SEEK_END;
+        seek( $blog_fh, 0, SEEK_END );
     }
 
     $_[KERNEL]->delay( heartbeat => 10 );
@@ -2614,7 +2618,10 @@ sub irc_on_disconnect {
 
     return if &signal_plugin( "on_disconnect", {} );
 
-    close LOG;
+    if ( defined $log_fh ) {
+        close $log_fh;
+        undef $log_fh;
+    }
     $irc->call( unregister => 'all' );
     exit;
 }
@@ -2731,14 +2738,16 @@ sub get_stats {
 sub tail {
     my $kernel = shift;
 
+    return unless defined $blog_fh;
+
     my $time = 1;
-    while (<BLOG>) {
+    while (<$blog_fh>) {
         chomp;
         s/^[\d-]+ [\d:]+ //;
         s/from [\d.]+ //;
         Report $time++, $_;
     }
-    seek BLOG, 0, SEEK_CUR;
+    seek( $blog_fh, 0, SEEK_CUR );
 }
 
 sub heartbeat {
@@ -2748,8 +2757,8 @@ sub heartbeat {
 
     if ( my $file_input = &config("file_input") ) {
         rename $file_input, "$file_input.processing";
-        if ( open FI, "$file_input.processing" ) {
-            while (<FI>) {
+        if ( open( my $fi_fh, "<", "$file_input.processing" ) ) {
+            while (<$fi_fh>) {
                 chomp;
                 my ( $output, $who, $msg ) = split ' ', $_, 3;
                 $msg =~ s/\s\s+/ /g;
@@ -2776,7 +2785,7 @@ sub heartbeat {
                 }
             }
 
-            close FI;
+            close $fi_fh;
         }
         unlink "$file_input.processing";
     }
@@ -3031,9 +3040,9 @@ sub say {
 
     if ( $chl =~ m#^/# ) {
         Log "Writing to '$chl'";
-        if ( open FO, ">>", $chl ) {
-            print FO "S $text\n";
-            close FO;
+        if ( open( my $fo_fh, ">>", $chl ) ) {
+            print {$fo_fh} "S $text\n";
+            close $fo_fh;
         } else {
             Log "Failed to write to $chl: $!";
         }
@@ -3065,9 +3074,9 @@ sub do {
     ( $chl, $action ) = ( $data{chl}, $data{text} );
 
     if ( $chl =~ m#^/# ) {
-        if ( open FO, ">>", $chl ) {
-            print FO "D $action\n";
-            close FO;
+        if ( open( my $fo_fh, ">>", $chl ) ) {
+            print {$fo_fh} "D $action\n";
+            close $fo_fh;
         } else {
             Log "Failed to write to $chl: $!";
         }
@@ -3537,9 +3546,10 @@ sub open_log {
     if ( &config("logfile") ) {
         my $logfile =
           &DEBUG ? &config("logfile") . ".debug" : &config("logfile");
-        open( LOG, ">>", $logfile )
+        close $log_fh if defined $log_fh;
+        open( $log_fh, ">>", $logfile )
           or die "Can't write " . &config("logfile") . ": $!";
-        LOG->autoflush(1);  # see issue 74
+        $log_fh->autoflush(1);    # see issue 74
         Log("Opened $logfile");
         print STDERR scalar localtime, " - @_\n";
         print STDERR "Logfile opened: $logfile.\n";
@@ -3562,7 +3572,10 @@ sub load_plugin {
         &unload_plugin($name);
     }
 
-    unless ( open PLUGIN, "<", &config("plugin_dir") . "/plugin.$name.pl" ) {
+    my $plugin_fh;
+    unless ( open( $plugin_fh, "<", &config("plugin_dir") . "/plugin.$name.pl" )
+      )
+    {
         Log(
             "Can't find plugin.$name.pl in " . &config("plugin_dir") . ": $!" );
         return 0;
@@ -3570,8 +3583,8 @@ sub load_plugin {
 
     # enable slurp mode
     local $/;
-    my $code = <PLUGIN>;
-    close PLUGIN;
+    my $code = <$plugin_fh>;
+    close $plugin_fh;
 
     unless ( $code =~ /^# BUCKET PLUGIN/ ) {
         Log("Invalid plugin format.");
