@@ -3786,7 +3786,7 @@ sub talking {
     # > 0 - shut up by user, until time()
     my ( $chl, $set ) = @_;
 
-    if ($set) {
+    if ( defined $set ) {
         return $_talking{$chl} = $set;
     } else {
         $_talking{$chl} = -1 unless exists $_talking{$chl};
