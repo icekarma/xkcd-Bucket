@@ -31,6 +31,8 @@ use IO::Handle;
 use YAML qw/LoadFile DumpFile/;
 use Data::Dumper;
 use Fcntl qw/:seek/;
+use Cwd qw/abs_path/;
+use File::Basename qw/dirname/;
 use HTML::Entities;
 use URI::Escape;
 $Data::Dumper::Indent = 1;
@@ -2756,38 +2758,46 @@ sub heartbeat {
     return if &signal_plugin( "heartbeat", {} );
 
     if ( my $file_input = &config("file_input") ) {
-        rename $file_input, "$file_input.processing";
-        if ( open( my $fi_fh, "<", "$file_input.processing" ) ) {
-            while (<$fi_fh>) {
-                chomp;
-                my ( $output, $who, $msg ) = split ' ', $_, 3;
-                $msg =~ s/\s\s+/ /g;
-                $msg =~ s/^\s+|\s+$//g;
-                $msg = &trim($msg);
+        if ( -f $file_input and rename $file_input, "$file_input.processing" ) {
+            if ( open( my $fi_fh, "<", "$file_input.processing" ) ) {
+                while (<$fi_fh>) {
+                    chomp;
+                    my ( $output, $who, $msg ) = split ' ', $_, 3;
+                    next unless defined $output and defined $msg;
+                    if ( $output =~ m#^/#
+                        and not defined &_resolve_file_output_path($output) )
+                    {
+                        Log "Ignoring file_input line with disallowed output path '$output'";
+                        next;
+                    }
+                    $msg =~ s/\s\s+/ /g;
+                    $msg =~ s/^\s+|\s+$//g;
+                    $msg = &trim($msg);
 
-                Log "file input: $output, $who: $msg";
+                    Log "file input: $output, $who: $msg";
 
-                if ( $msg eq 'something random' ) {
-                    &lookup(
-                        editable  => 0,
-                        addressed => 1,
-                        chl       => $output,
-                        who       => &someone($channel),
-                    );
-                } else {
-                    &lookup(
-                        editable  => 0,
-                        addressed => 1,
-                        chl       => $output,
-                        who       => $who,
-                        msg       => $msg,
-                    );
+                    if ( $msg eq 'something random' ) {
+                        &lookup(
+                            editable  => 0,
+                            addressed => 1,
+                            chl       => $output,
+                            who       => &someone($channel),
+                        );
+                    } else {
+                        &lookup(
+                            editable  => 0,
+                            addressed => 1,
+                            chl       => $output,
+                            who       => $who,
+                            msg       => $msg,
+                        );
+                    }
                 }
-            }
 
-            close $fi_fh;
+                close $fi_fh;
+            }
+            unlink "$file_input.processing";
         }
-        unlink "$file_input.processing";
     }
 
     my $chl = &DEBUG ? $channel : $mainchannel;
@@ -3027,6 +3037,35 @@ sub round_time {
     return ( $dt, $units );
 }
 
+sub _resolve_file_output_path {
+    my ($target) = @_;
+
+    my $file_input = &config("file_input");
+    return undef unless defined $file_input and length $file_input;
+    return undef unless defined $target and $target =~ m#^/#;
+    return undef
+      if $target =~ /\0/
+      or $target =~ m{/$}
+      or $target =~ m{(?:^|/)\.\.(?:/|$)};
+
+    my $allowed_dir = &config("file_output_dir") || dirname($file_input);
+    my $real_dir    = abs_path($allowed_dir);
+    return undef unless defined $real_dir and -d $real_dir;
+    $real_dir =~ s{/$}{} unless $real_dir eq '/';
+    return undef if $real_dir eq '/';
+
+    my $parent = abs_path( dirname($target) );
+    return undef unless defined $parent and -d $parent;
+    $parent =~ s{/$}{} unless $parent eq '/';
+    return undef
+      unless $parent eq $real_dir
+      or index( $parent, "$real_dir/" ) == 0;
+
+    my $resolved = "$parent/" . substr( $target, rindex( $target, '/' ) + 1 );
+    return undef if -l $resolved or -d $resolved;
+    return $resolved;
+}
+
 sub say {
     my $chl  = shift;
     my $text = "@_";
@@ -3039,12 +3078,17 @@ sub say {
     ( $chl, $text ) = ( $data{chl}, $data{text} );
 
     if ( $chl =~ m#^/# ) {
-        Log "Writing to '$chl'";
-        if ( open( my $fo_fh, ">>", $chl ) ) {
+        my $path = &_resolve_file_output_path($chl);
+        unless ( defined $path ) {
+            Log "Refusing to write to disallowed file path '$chl'";
+            return;
+        }
+        Log "Writing to '$path'";
+        if ( open( my $fo_fh, ">>", $path ) ) {
             print {$fo_fh} "S $text\n";
             close $fo_fh;
         } else {
-            Log "Failed to write to $chl: $!";
+            Log "Failed to write to $path: $!";
         }
         return;
     }
@@ -3074,11 +3118,16 @@ sub do {
     ( $chl, $action ) = ( $data{chl}, $data{text} );
 
     if ( $chl =~ m#^/# ) {
-        if ( open( my $fo_fh, ">>", $chl ) ) {
+        my $path = &_resolve_file_output_path($chl);
+        unless ( defined $path ) {
+            Log "Refusing to write to disallowed file path '$chl'";
+            return;
+        }
+        if ( open( my $fo_fh, ">>", $path ) ) {
             print {$fo_fh} "D $action\n";
             close $fo_fh;
         } else {
-            Log "Failed to write to $chl: $!";
+            Log "Failed to write to $path: $!";
         }
         return;
     }
