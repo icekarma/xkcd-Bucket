@@ -1853,7 +1853,8 @@ sub db_success {
                 };
             }
 
-            push @{$replacables{$line->{name}}{cache}}, $line->{value};
+            push @{$replacables{$line->{name}}{cache}}, $line->{value}
+              if defined $line->{value};
         }
     } elsif ( $bag{cmd} eq 'load_vars_cache' ) {
         my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : [];
@@ -1869,12 +1870,14 @@ sub db_success {
                 };
             }
 
-            push @{$replacables{$line->{name}}{vals}}, $line->{value};
+            push @{$replacables{$line->{name}}{vals}}, $line->{value}
+              if defined $line->{value};
         }
 
         Log "Loaded vars:",
           &make_list(
-            map { "$_ (" . scalar @{$replacables{$_}{vals}} . ")" }
+            map { "$_ (" . scalar( @{$replacables{$_}{vals}} ) . ")" }
+            grep { exists $replacables{$_}{vals} }
             sort keys %replacables
           );
     } elsif ( $bag{cmd} eq 'dump_var' ) {
