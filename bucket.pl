@@ -1703,17 +1703,19 @@ sub db_success {
         } elsif (
             $bag{orig} !~ /\?\s*$/
             and $bag{editable}
-            and $bag{orig} =~ /^(?:
-                               puts \s (\S.+) \s in \s (the \s)? \Q$nick\E(?=\W|$)
+            and (
+                $bag{orig} =~ /^(?:
+                               puts \s (\S.+) \s in \s (?:the \s)? \Q$nick\E(?=\W|$)
                              | (?:gives|hands) \s \Q$nick\E \s (\S.+)
-                             | (?:gives|hands) \s (\S.+) \s to \Q$nick\E(?=\W|$)
+                             | (?:gives|hands) \s (\S.+) \s to \s \Q$nick\E(?=\W|$)
                             )/ix
-            or (
-                    $bag{addressed}
-                and $bag{orig} =~ /^(?:
-                                 take \s this \s (\S.+)
-                               | have \s (an? \s \S.+)
-                              )/x
+                or (
+                        $bag{addressed}
+                    and $bag{orig} =~ /^(?:
+                                     take \s this \s (\S.+)
+                                   | have \s (an? \s \S.+)
+                                  )/ix
+                )
             )
           )
         {
