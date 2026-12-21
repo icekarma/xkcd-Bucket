@@ -890,7 +890,7 @@ sub irc_on_public {
           $awake, $units;
 
         if ( $awake != $mod or $units ne $modu ) {
-            if ( ( stat($0) )[9] < $stats{startup_time} ) {
+            if ( $mtime < $stats{startup_time} ) {
                 $reply .= sprintf "and was last changed about %d %s ago. ",
                   $mod, $modu;
             } else {
@@ -902,7 +902,11 @@ sub irc_on_public {
             $reply .= "and that was when I was last changed. ";
         }
 
-        if ( $stats{learn} + $stats{edited} + $stats{deleted} ) {
+        if (   ( $stats{learn} || 0 )
+             + ( $stats{edited} || 0 )
+             + ( $stats{deleted} || 0 )
+             + ( $stats{haiku} || 0 ) )
+        {
             $reply .= "Since waking up, I've ";
             my @fact_stats;
             push @fact_stats,
