@@ -1074,9 +1074,13 @@ sub irc_on_public {
                     }
                 );
             } else {
+                my $count =
+                  ref $replacables{$var}{vals} eq 'ARRAY'
+                  ? scalar( @{$replacables{$var}{vals}} )
+                  : "that many";
                 &say( $chl =>
-                      "Sorry, $bag{who}, I can't print $replacables{$var}{vals}"
-                      . "values to the channel." );
+                      "Sorry, $bag{who}, I can't print $count values to the channel."
+                );
             }
             return;
         }
