@@ -588,7 +588,7 @@ sub irc_on_public {
     } elsif (
         $addressed
         and $bag{msg} =~ /^(?:shut \s up | go \s away)
-                      (?: \s for \s (\d+)([smh])?|
+                      (?: \s for \s (\d+)([smhd])?|
                           \s for \s a \s (bit|moment|while|min(?:ute)?))?[.!]?$/xi
       )
     {
