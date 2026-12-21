@@ -1798,7 +1798,7 @@ sub db_success {
         $stats{users}{genders}{lc $bag{nick}} =
           lc( $line{gender} || "androgynous" );
     } elsif ( $bag{cmd} eq 'load_vars' ) {
-        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : [];
+        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
         my ( @small, @large );
         foreach my $line (@lines) {
             if ( $line->{num} > &config("value_cache_limit") ) {
@@ -1840,8 +1840,9 @@ sub db_success {
             );
         }
     } elsif ( $bag{cmd} eq 'load_vars_large' ) {
-        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : [];
+        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
 
+        return unless @lines;
         Log "Loading large replacables: $lines[0]{name}";
         foreach my $line (@lines) {
             unless ( exists $replacables{$line->{name}} ) {
@@ -1857,7 +1858,7 @@ sub db_success {
               if defined $line->{value};
         }
     } elsif ( $bag{cmd} eq 'load_vars_cache' ) {
-        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : [];
+        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
 
         Log "Loading small replacables";
         foreach my $line (@lines) {
@@ -1906,7 +1907,7 @@ sub db_success {
             &check_band_name( \%bag );
         }
     } elsif ( $bag{cmd} eq 'edit' ) {
-        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : [];
+        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
 
         unless (@lines) {
             &error( $bag{chl}, $bag{who} );
@@ -2203,7 +2204,7 @@ sub db_success {
             {%bag, fact => $bag{src}, tidbit => $bag{dst}, cmd => "learn3"}
         );
     } elsif ( $bag{cmd} eq 'cache' ) {
-        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : [];
+        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
         $fcache{lc $bag{key}} = [];
         foreach my $line (@lines) {
             $fcache{lc $bag{key}} = [@lines];
@@ -2242,7 +2243,7 @@ sub db_success {
             &say( $bag{chl} => "$bag{who}: #$bag{id} doesn't exist!" )
         }
     } elsif ( $bag{cmd} eq 'literal' ) {
-        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : [];
+        my @lines = ref $res->{RESULT} ? @{$res->{RESULT}} : ();
 
         unless (@lines) {
             if ( $bag{addressed} ) {
@@ -2359,7 +2360,7 @@ sub db_success {
         $stats{stats_cached} = time;
     } elsif ( $bag{cmd} eq 'itemcache' ) {
         @random_items =
-          ref $res->{RESULT} ? map { $_->{what} } @{$res->{RESULT}} : [];
+          ref $res->{RESULT} ? map { $_->{what} } @{$res->{RESULT}} : ();
         Log "Updated random item cache: ", join ", ", @random_items;
 
         if ( $stats{preloaded_items} ) {
