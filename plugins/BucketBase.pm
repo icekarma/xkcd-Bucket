@@ -1,23 +1,23 @@
-#!/usr/bin/perl -w
+#!/usr/bin/perl
 
 package BucketBase;
+
+use strict;
+use warnings;
 require Exporter;
-@ISA = qw(Exporter);
+our @ISA = qw(Exporter);
 
 # utility functions exposed from the main bucket code
 my @repeated =
   qw/Log Report say say_long do lookup config save talking cached_reply sql s commify/;
-push @EXPORT_OK, @repeated;
-
-# convenience methods
-push @EXPORT_OK, qw(yield post);
-
-# plugin definition methods
-push @EXPORT_OK, qw(signals commands route);
+our @EXPORT_OK = ( @repeated, qw(yield post signals commands settings route) );
 
 # make the following subs available for plugins
 foreach my $subname (@repeated) {
-    eval "sub $subname { ::$subname(\@_); }";
+    no strict 'refs';
+    *{$subname} = sub {
+        return &{"main::$subname"}(@_);
+    };
 }
 
 sub yield {
@@ -33,6 +33,10 @@ sub signals {
 }
 
 sub commands {
+    return ();
+}
+
+sub settings {
     return ();
 }
 
