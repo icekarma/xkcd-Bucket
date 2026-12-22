@@ -225,6 +225,41 @@ POE::Session->create(
     },
 );
 
+my %DB_HANDLERS = (
+    fact                => \&_db_fact,
+    create_var          => \&_db_create_var,
+    load_gender         => \&_db_load_gender,
+    load_vars           => \&_db_load_vars,
+    load_vars_large_ids => \&_db_load_vars_large_ids,
+    load_vars_large     => \&_db_load_vars_large,
+    load_vars_cache     => \&_db_load_vars_cache,
+    dump_var            => \&_db_dump_var,
+    band_name           => \&_db_band_name,
+    band_name_words     => \&_db_band_name_words,
+    band_name_check     => \&_db_band_name_check,
+    edit                => \&_db_edit,
+    forget              => \&_db_forget,
+    delete_id           => \&_db_delete_id,
+    delete              => \&_db_delete,
+    unalias             => \&_db_unalias,
+    learn1              => \&_db_learn1,
+    learn2              => \&_db_learn2,
+    learn3              => \&_db_learn3,
+    merge               => \&_db_merge,
+    merge_done          => \&_db_merge_done,
+    alias1              => \&_db_alias1,
+    cache               => \&_db_cache,
+    report              => \&_db_report,
+    lookup              => \&_db_lookup,
+    literal             => \&_db_literal,
+    stats1              => \&_db_stats1,
+    stats2              => \&_db_stats2,
+    stats3              => \&_db_stats3,
+    itemcache_ids       => \&_db_itemcache_ids,
+    itemcache           => \&_db_itemcache,
+    tla                 => \&_db_tla,
+);
+
 POE::Kernel->run;
 print "POE::Kernel has left the building.\n";
 
@@ -413,7 +448,7 @@ sub irc_on_public {
         return;
     }
 
-    if ( time - $stats{last_updated} > 600 ) {
+    if ( time - ( $stats{last_updated} || 0 ) > 600 ) {
         get_stats( $_[KERNEL] );
         clear_cache();
         random_item_cache( $_[KERNEL], 1 );
@@ -1567,41 +1602,6 @@ sub _cmd_set {
 
     save();
 }
-
-my %DB_HANDLERS = (
-    fact                 => \&_db_fact,
-    create_var           => \&_db_create_var,
-    load_gender          => \&_db_load_gender,
-    load_vars            => \&_db_load_vars,
-    load_vars_large_ids  => \&_db_load_vars_large_ids,
-    load_vars_large      => \&_db_load_vars_large,
-    load_vars_cache      => \&_db_load_vars_cache,
-    dump_var             => \&_db_dump_var,
-    band_name            => \&_db_band_name,
-    band_name_words      => \&_db_band_name_words,
-    band_name_check      => \&_db_band_name_check,
-    edit                 => \&_db_edit,
-    forget               => \&_db_forget,
-    delete_id            => \&_db_delete_id,
-    delete               => \&_db_delete,
-    unalias              => \&_db_unalias,
-    learn1               => \&_db_learn1,
-    learn2               => \&_db_learn2,
-    learn3               => \&_db_learn3,
-    merge                => \&_db_merge,
-    merge_done           => \&_db_merge_done,
-    alias1               => \&_db_alias1,
-    cache                => \&_db_cache,
-    report               => \&_db_report,
-    lookup               => \&_db_lookup,
-    literal              => \&_db_literal,
-    stats1               => \&_db_stats1,
-    stats2               => \&_db_stats2,
-    stats3               => \&_db_stats3,
-    itemcache_ids        => \&_db_itemcache_ids,
-    itemcache            => \&_db_itemcache,
-    tla                  => \&_db_tla,
-);
 
 sub db_success {
     my $kernel = $_[KERNEL];
@@ -3165,7 +3165,7 @@ sub heartbeat {
       if config("random_wait") == 0
       or time - $last_activity{$chl} < 60 * config("random_wait");
 
-    return if $stats{last_idle_time}{$chl} > $last_activity{$chl};
+    return if ( $stats{last_idle_time}{$chl} || 0 ) > $last_activity{$chl};
 
     $stats{last_idle_time}{$chl} = time;
 
