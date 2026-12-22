@@ -1,0 +1,17 @@
+[Unit]
+Description=Billygoat IRC bot
+After=network.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+User=billygoat
+Group=billygoat
+WorkingDirectory=/home/billygoat
+ExecStart=/home/billygoat/bin/billygoat.pl
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
