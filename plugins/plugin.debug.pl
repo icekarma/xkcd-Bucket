@@ -2,7 +2,7 @@
 
 use BucketBase qw/say do Log/;
 use Data::Dumper;
-$Data::Dumper::indent = 1;
+$Data::Dumper::Indent = 1;
 
 sub signals {
     return (qw/*/);
