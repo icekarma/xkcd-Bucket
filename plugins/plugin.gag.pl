@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/do config lookup talking Report/;
 my %gagged;
 my %allow_fidget;
@@ -16,7 +19,7 @@ sub settings {
 }
 
 sub commands {
-    my $my_nick = &config("nick") || "Bucket";
+    my $my_nick = config("nick") || "Bucket";
     return (
         {
             label     => 'gag',
@@ -42,37 +45,37 @@ sub route {
 
     if ( $sig eq 'onunload' ) {
         for my $chl ( keys %gagged ) {
-            &talking( $chl, -1 ) if delete $gagged{$chl};
+            talking( $chl, -1 ) if delete $gagged{$chl};
         }
         %allow_fidget = ();
         return 0;
     }
 
     if ( $sig eq 'on_public' ) {
-        my $my_nick = &config("nick") || "Bucket";
+        my $my_nick = config("nick") || "Bucket";
         if (    $gagged{$data->{chl}}
             and $data->{op}
             and defined $data->{msg}
             and $data->{msg} =~ /^releases \Q$my_nick\E\W*$/i )
         {
-            &free($data);
+            free($data);
             return 1;
         }
 
         if ( $gagged{$data->{chl}} and $data->{addressed} and $data->{op} ) {
             $gagged{$data->{chl}} = 0;
             delete $allow_fidget{$data->{chl}};
-            &talking( $data->{chl}, -1 );
+            talking( $data->{chl}, -1 );
             Report( "$data->{who} removed gag in $data->{chl} by addressing" );
             return 0;
         }
 
         if (    $gagged{$data->{chl}}
-            and &config("gagged_resist")
-            and rand(100) < &config("gagged_resist") )
+            and config("gagged_resist")
+            and rand(100) < config("gagged_resist") )
         {
             $allow_fidget{$data->{chl}} = 1;
-            &lookup( chl => $data->{chl}, msg => &config("gagged_factoid") );
+            lookup( chl => $data->{chl}, msg => config("gagged_factoid") );
         }
 
         return 0;
@@ -90,8 +93,8 @@ sub route {
 sub shush {
     my $bag = shift;
 
-    &do( $bag->{chl} => "is now gagged." );
-    &talking( $bag->{chl}, 0 );
+    BucketBase::do( $bag->{chl} => "is now gagged." );
+    talking( $bag->{chl}, 0 );
     Report( "$bag->{who} gagged in $bag->{chl}" );
     $gagged{$bag->{chl}} = 1;
 }
@@ -101,7 +104,7 @@ sub free {
 
     $gagged{$bag->{chl}} = 0;
     delete $allow_fidget{$bag->{chl}};
-    &do( $bag->{chl} => "is FREE!" );
-    &talking( $bag->{chl}, -1 );
+    BucketBase::do( $bag->{chl} => "is FREE!" );
+    talking( $bag->{chl}, -1 );
     Report( "$bag->{who} removed gag in $bag->{chl}" );
 }

@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/say say_long Log Report config save post sql/;
 
 my %history;
@@ -61,9 +64,9 @@ sub route {
     my ( $package, $sig, $data ) = @_;
 
     if ( $sig eq 'on_public' ) {
-        &save_history($data);
+        save_history($data);
     } elsif ( $sig eq 'say' or $sig eq 'do' ) {
-        &save_self_history( $data, $sig );
+        save_self_history( $data, $sig );
     }
 
     return 0;
@@ -99,57 +102,57 @@ sub save_self_history {
 
 sub list_protections {
     my $bag = shift;
-    my $quoteable = &config("protected_quotes") || {};
+    my $quoteable = config("protected_quotes") || {};
     if (keys %$quoteable) {
-      &say_long( $bag->{chl} => "$bag->{who}: " . join(", ", sort keys %$quoteable));
+      say_long( $bag->{chl} => "$bag->{who}: " . join(", ", sort keys %$quoteable));
     } else {
-      &say_long( $bag->{chl} => "$bag->{who}: I'm remembering everything." );
+      say_long( $bag->{chl} => "$bag->{who}: I'm remembering everything." );
     }
 }
 
 sub allow_quote {
     my $bag = shift;
-    &make_quotable( $1, 1, $bag );
+    make_quotable( $1, 1, $bag );
 }
 
 sub disallow_quote {
     my $bag = shift;
-    &make_quotable( $1, 0, $bag );
+    make_quotable( $1, 0, $bag );
 }
 
 sub make_quotable {
     my ( $target, $bit, $bag ) = @_;
 
-    my $quoteable = &config("protected_quotes") || {};
+    my $quoteable = config("protected_quotes") || {};
     if ($bit) {
         delete $quoteable->{ lc $target };
     } else {
         $quoteable->{ lc $target } = 1;
     }
-    &config( "protected_quotes", $quoteable );
-    &say( $bag->{chl} => "Okay, $bag->{who}." );
-    &Report(
+    config( "protected_quotes", $quoteable );
+    say( $bag->{chl} => "Okay, $bag->{who}." );
+    Report(
         "$bag->{who} asked to",
         ( $bit ? "unprotect" : "protect" ),
         "the '$target quotes' factoid."
     );
-    &save;
+    save();
 }
 
 sub quote {
     my $bag = shift;
     my ( $target, $re ) = ( $1, $2 );
-    if (    &config("protected_quotes")
-        and &config("protected_quotes")->{ lc $target } )
+    if (    config("protected_quotes")
+        and config("protected_quotes")->{ lc $target } )
     {
-        &say( $bag->{chl} =>
+        say( $bag->{chl} =>
               "Sorry, $bag->{who}, you can't use remember for $target quotes."
         );
         return;
     }
 
     if ( lc $target eq lc $bag->{who} ) {
-        &say( $bag->{chl} => "$bag->{who}, please don't quote yourself." );
+        say( $bag->{chl} => "$bag->{who}, please don't quote yourself." );
         return;
     }
 
@@ -163,7 +166,7 @@ sub quote {
     }
 
     unless ($match) {
-        &say( $bag->{chl} =>
+        say( $bag->{chl} =>
 "Sorry, $bag->{who}, I don't remember what $target said about '$re'."
         );
         return;
@@ -176,8 +179,8 @@ sub quote {
         $quote = "<$match->[0]> $match->[2]";
     }
     $quote =~ s/\$/\\\$/g;
-    &Log("Remembering '$match->[0] quotes' '<reply>' '$quote'");
-    &post(
+    Log("Remembering '$match->[0] quotes' '<reply>' '$quote'");
+    post(
         db  => 'SINGLE',
         SQL => 'select id, tidbit from bucket_facts 
                 where fact = ? and verb = "<alias>"',

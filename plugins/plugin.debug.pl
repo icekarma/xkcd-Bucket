@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/say do Log/;
 use Data::Dumper;
 $Data::Dumper::Indent = 1;
@@ -11,7 +14,7 @@ sub signals {
 sub route {
     my ( $package, $sig, $data ) = @_;
 
-    &Log( "route($sig): ", Dumper($data) );
+    Log( "route($sig): ", Dumper($data) );
 
     return 0;
 }

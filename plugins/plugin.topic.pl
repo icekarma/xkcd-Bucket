@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/say do Log yield/;
 
 my %topics;
@@ -34,7 +37,7 @@ sub commands {
 sub route {
     my ( $package, $sig, $data ) = @_;
 
-    &update_topic($data);
+    update_topic($data);
 
     return 0;
 }
@@ -55,24 +58,24 @@ sub update_topic {
 sub restore_nonop {
     my ($bag) = @_;
 
-    return &restore_topic( $bag, $bag->{chl}, $bag->{chl} );
+    return restore_topic( $bag, $bag->{chl}, $bag->{chl} );
 }
 
 sub restore_op {
     my ($bag) = @_;
 
-    return &restore_topic( $bag, $bag->{chl}, $1 );
+    return restore_topic( $bag, $bag->{chl}, $1 );
 }
 
 sub restore_topic {
     my ( $bag, $chl, $target ) = @_;
 
     unless ( $topics{$target} and defined $topics{$target}{old} ) {
-        &say( $chl =>
+        say( $chl =>
               "Sorry, $bag->{who}, I don't know what was the earlier topic!" );
         return;
     }
     Log "$bag->{who} restored topic in $target: $topics{$target}{old}";
-    &say( $chl => "Okay, $bag->{who}." );
-    &yield( topic => $target => $topics{$target}{old} );
+    say( $chl => "Okay, $bag->{who}." );
+    yield( topic => $target => $topics{$target}{old} );
 }

@@ -87,7 +87,7 @@ my %channels = ( $channel => 1 );
 my $mainchannel = config("main_channel") || "#xkcd";
 my %_talking;
 my %fcache;
-my %stats;
+our %stats;
 my %undo;
 my %last_activity;
 my @inventory;

@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/Log config/;
 use Data::Dumper;
 $Data::Dumper::Indent = 1;
@@ -12,7 +15,7 @@ sub route {
     my ( $package, $sig, $data ) = @_;
 
     # anything that comes here should be processed the same way
-    &sub_siri($data);
+    sub_siri($data);
 
     return 0;
 }
@@ -21,7 +24,7 @@ sub sub_siri {
     my ($data) = @_;
 
     return if $data->{msg} =~ /^(?:un)?load plugin siri$/;
-    my $nick = &config("nick");
+    my $nick = config("nick");
 
     if ( defined $data->{to} and lc $data->{to} eq 'siri' ) {
         $data->{addressed} = 1;

@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/config say/;
 use utf8;
 
@@ -94,11 +97,11 @@ sub settings {
 sub route {
     my ( $package, $sig, $data ) = @_;
 
-    my $logchl = &config("logchannel");
+    my $logchl = config("logchannel");
     if ( ( not defined $logchl or $data->{chl} ne $logchl )
-        and rand(100) < &config("rotate") )
+        and rand(100) < config("rotate") )
     {
-        $data->{text} = &rotate( $data->{text} );
+        $data->{text} = rotate( $data->{text} );
     }
 
     return 0;
@@ -124,5 +127,5 @@ sub flip {
     my $flip = "\N{U+fe35}";
     my $face = join "", "(", $arm, $eye, $nose, $eye, ")", $arm, $flip;
 
-    &say($bag->{chl} => $face . &rotate($1));
+    say($bag->{chl} => $face . rotate($1));
 }

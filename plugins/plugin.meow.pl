@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/do config talking/;
 
 sub signals {
@@ -13,11 +16,11 @@ sub settings {
 sub route {
     my ( $package, $sig, $data ) = @_;
 
-    if (    &talking( $data->{chl} ) == -1
-        and &config("meow_chance")
-        and rand(100) < &config("meow_chance") )
+    if (    talking( $data->{chl} ) == -1
+        and config("meow_chance")
+        and rand(100) < config("meow_chance") )
     {
-        &do( $data->{chl} => "meows." );
+        BucketBase::do( $data->{chl} => "meows." );
     }
 
     return 0;

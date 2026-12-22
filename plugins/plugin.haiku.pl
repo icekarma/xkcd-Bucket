@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/say config Report talking cached_reply sql s/;
 my %debug;
 my %history;
@@ -36,14 +39,14 @@ sub route {
     return 0 unless defined $raw_msg and length $raw_msg;
 
     if ( $sig eq 'on_public' and $data->{type} eq 'irc_ctcp_action' ) {
-        &add_line( $data, "$data->{who} $raw_msg", $raw_msg );
+        add_line( $data, "$data->{who} $raw_msg", $raw_msg );
     } elsif ( $sig eq 'do' ) {
-        &add_line( $data, &config("nick") . " " . $raw_msg, $raw_msg );
+        add_line( $data, config("nick") . " " . $raw_msg, $raw_msg );
     } else {
-        &add_line( $data, $raw_msg, $raw_msg );
+        add_line( $data, $raw_msg, $raw_msg );
     }
 
-    &check_haiku( $data, $raw_msg );
+    check_haiku( $data, $raw_msg );
 
     return 0;
 }
@@ -55,7 +58,7 @@ sub add_line {
 
     return if defined $raw_msg and $raw_msg =~ /^how many syllables\??$/i;
 
-    ( $debug{$chl}{count}, $debug{$chl}{line} ) = &count_syllables($line);
+    ( $debug{$chl}{count}, $debug{$chl}{line} ) = count_syllables($line);
     push @{ $history{$chl} }, [ $line, $debug{$chl}{count} ];
     if ( @{ $history{$chl} } > 3 ) {
         $history{$chl} = [ splice @{ $history{$chl} }, -3 ];
@@ -83,14 +86,14 @@ sub check_haiku {
         push @haiku, @{ $history{$chl}[-3] }[0];
         push @haiku, @{ $history{$chl}[-2] }[0];
         push @haiku, @{ $history{$chl}[-1] }[0];
-        $stats{haiku}++;
+        $main::stats{haiku}++;
         Report "Haiku found in $chl!";
 
-        if ( &talking($chl) == -1 ) {
-            &cached_reply( $chl, $bag->{who} || &config("nick"), "", "haiku detected" );
+        if ( talking($chl) == -1 ) {
+            cached_reply( $chl, $bag->{who} || config("nick"), "", "haiku detected" );
         }
 
-        &sql(
+        sql(
             'insert bucket_facts (fact, verb, tidbit, protected)
                      values (?, ?, ?, 1)',
             [ "Automatic Haiku", "<reply>", join " / ", @haiku, ]
@@ -147,11 +150,11 @@ sub count_syllables {
 
     my @words = split ' ', $line;
     my $syl = 0;
-    my $debug_line;
+    my $debug_line = "";
     foreach my $word (@words) {
 
         # The main call to syllablecount.
-        my ( $count, $debug ) = &syllables($word);
+        my ( $count, $debug ) = syllables($word);
 
         #print "$word => $debug == $count; ";
         $debug_line .= "$debug ";
@@ -168,7 +171,7 @@ sub syllables {
     my $word = shift;
 
     # Check against the cheat sheet dictionary for singular/plurals.
-    my $sylcheat = &config("sylcheat") || {};
+    my $sylcheat = config("sylcheat") || {};
     if ( $sylcheat->{$word} ) {
         return ( $sylcheat->{$word}, "$word (cheat)" );
     }
@@ -213,13 +216,13 @@ sub syllables {
 
     # Handle numbers
     if ( $word =~ /^[0-9]+$/ ) {
-        return ( &numbersyl($word), "$word (number)" );
+        return ( numbersyl($word), "$word (number)" );
     }
 
     # Handle negative numbers as "minus <num>"
     if ( $word =~ /^-[0-9]+$/ ) {
         $word =~ s/^-//;
-        return ( 2 + &numbersyl($word), "$word (negative number)" );
+        return ( 2 + numbersyl($word), "$word (negative number)" );
     }
 
     # These are all improvements to ths Syllable library which bring it
@@ -281,7 +284,7 @@ sub numbersyl {
     my @chars = split //, $num;
     if ( @chars == 2 ) {    # "03 == oh three"
         if ( $chars[1] eq "0" ) {
-            return 1 + &seven( $chars[0] );
+            return 1 + seven( $chars[0] );
         }
     }
     my $place          = 1;
@@ -292,7 +295,7 @@ sub numbersyl {
             $futuresylcount = 0;
         }
         if ( $place == 1 ) {
-            $sylcount += &seven($digit);
+            $sylcount += seven($digit);
         }
         if ( $place == 2 ) {
             if ( $digit eq "0" ) {
@@ -300,14 +303,14 @@ sub numbersyl {
             } elsif ( $digit eq "1" ) {
                 $sylcount += 1;
             } else {
-                $sylcount += 1 + &seven($digit);
+                $sylcount += 1 + seven($digit);
             }
         }
         if ( $place == 3 ) {
             if ( $digit eq "0" ) {
                 $sylcount += 0;
             } else {
-                $sylcount += 2 + &seven($digit);
+                $sylcount += 2 + seven($digit);
             }
         }
         if ( $place == 3 ) {
@@ -336,22 +339,22 @@ sub report_syllables {
     my $bag = shift;
 
     if ($1) {
-        my ( $count, $debug ) = &count_syllables($1);
-        &say(
+        my ( $count, $debug ) = count_syllables($1);
+        say(
             $bag->{chl} => sprintf "%s: %d syllable%s.  %s",
-            $bag->{who}, $count, &s($count), $debug
+            $bag->{who}, $count, BucketBase::s($count), $debug
         );
     } else {
         my $count = $debug{ $bag->{chl} }{count};
         my $line  = $debug{ $bag->{chl} }{line};
 
         unless ( $count and $line ) {
-            &say( $bag->{chl} => "Sorry, $bag->{who}, I have no idea." );
+            say( $bag->{chl} => "Sorry, $bag->{who}, I have no idea." );
             return;
         }
 
-        &say(
+        say(
             $bag->{chl} => "$bag->{who}, that was '$line', with $count syllable"
-              . &s($count) );
+              . BucketBase::s($count) );
     }
 }

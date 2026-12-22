@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/cached_reply Log/;
 
 sub signals {
@@ -14,7 +17,7 @@ sub route {
         and $data->{orig} =~ /^say (.*)/i )
     {
         if ( $data->{addressed} ) {
-            &cached_reply( $data->{chl}, $data->{who}, "", "don't know" );
+            cached_reply( $data->{chl}, $data->{who}, "", "don't know" );
         }
         Log "$data->{who} tried to trigger 'say' in $data->{chl}; ignoring.";
         return 1;
