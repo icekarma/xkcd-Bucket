@@ -38,7 +38,7 @@ sub commands {
             label     => 'remember',
             addressed => 1,
             operator  => 0,
-            editable  => 0,
+            editable  => 1,
             re        => qr/^remember (\S+) ([^<>]+)$/i,
             callback  => \&quote
         },
@@ -69,25 +69,32 @@ sub route {
     return 0;
 }
 
+sub _trim_history {
+    my ($chl) = @_;
+    my $max = config("history_size") || 30;
+    while ( @{ $history{$chl} } > $max ) {
+        last unless shift @{ $history{$chl} };
+    }
+}
+
 sub save_history {
     my $bag = shift;
 
     $history{ $bag->{chl} } = [] unless ( exists $history{ $bag->{chl} } );
     push @{ $history{ $bag->{chl} } },
       [ $bag->{who}, $bag->{type}, $bag->{msg} ];
-
-    while ( @{ $history{ $bag->{chl} } } > &config("history_size") ) {
-        last unless shift @{ $history{ $bag->{chl} } };
-    }
+    _trim_history( $bag->{chl} );
 }
 
 sub save_self_history {
     my ( $bag, $type ) = @_;
+    $history{ $bag->{chl} } = [] unless ( exists $history{ $bag->{chl} } );
     push @{ $history{ $bag->{chl} } },
       [
-        &config("nick"), ( $type eq 'say' ? 'irc_public' : 'irc_ctcp_action' ),
+        config("nick"), ( $type eq 'say' ? 'irc_public' : 'irc_ctcp_action' ),
         $bag->{text}
       ];
+    _trim_history( $bag->{chl} );
 }
 
 sub list_protections {
@@ -147,9 +154,9 @@ sub quote {
     }
 
     my $match;
-    foreach my $line ( reverse @{ $history{ $bag->{chl} } } ) {
-        next unless lc $line->[0] eq lc $1;
-        next unless $line->[2] =~ /\Q$2/i;
+    foreach my $line ( reverse @{ $history{ $bag->{chl} } || [] } ) {
+        next unless lc $line->[0] eq lc $target;
+        next unless defined $line->[2] and $line->[2] =~ /\Q$re\E/i;
 
         $match = $line;
         last;
@@ -192,20 +199,19 @@ sub quote {
 
 sub random_quote {
     my $bag = shift;
-    &Log("Looking up a random quote")
-    &sql(
-        "select id, fact, verb, tidbit from bucket_facts
-          where fact like '% quotes' order by rand(" . int( rand(1e6) ) . ') limit 1',
+    Log("Looking up a random quote");
+    sql(
+        "select id from bucket_facts where fact like '% quotes'",
         [],
         {
             %$bag,
-            cmd       => "fact",
+            cmd       => "fact_pick",
             orig      => $bag->{orig} || $bag->{msg},
             addressed => $bag->{addressed} || 0,
             editable  => $bag->{editable} || 0,
             op        => $bag->{op} || 0,
             type      => $bag->{type} || "irc_public",
-            db_type   => 'SINGLE',
+            db_type   => 'MULTIPLE',
         }
     );
 }
