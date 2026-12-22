@@ -33,7 +33,8 @@ use YAML qw/LoadFile DumpFile/;
 use Data::Dumper;
 use Fcntl qw/:seek/;
 use FindBin;
-use lib "$FindBin::Bin/lib";
+use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib",
+  "$FindBin::RealBin/lib", "$FindBin::RealBin/../lib";
 use Symbol qw/delete_package/;
 use HTML::Entities;
 use URI::Escape;
