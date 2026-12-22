@@ -1541,7 +1541,7 @@ sub _cmd_set {
         return;
     }
 
-    if ( $config_keys{$key}[0] eq 'p' and $val =~ /^(\d+)%?$/ ) {
+    if ( $config_keys{$key}[0] eq 'p' and $val =~ /^(\d+(?:\.\d+)?)%?$/ ) {
         $config->{$key} = $1;
     } elsif ( $config_keys{$key}[0] eq 'i' and $val =~ /^(\d+)$/ ) {
         $config->{$key} = $1;
@@ -3328,12 +3328,12 @@ sub say {
     my $chl  = shift;
     my $text = "@_";
 
-    utf8::encode( $chl ) if utf8::is_utf8( $chl );
-    utf8::encode( $text ) if utf8::is_utf8( $text );
-
     my %data = ( chl => $chl, text => $text );
     return if signal_plugin( "say", \%data );
     ( $chl, $text ) = ( $data{chl}, $data{text} );
+
+    utf8::encode($chl)  if utf8::is_utf8($chl);
+    utf8::encode($text) if utf8::is_utf8($text);
 
     if ( $chl =~ m#^/# ) {
         my $path = _resolve_file_output_path($chl);
@@ -3368,12 +3368,12 @@ sub do {
     my $chl    = shift;
     my $action = "@_";
 
-    utf8::encode( $chl ) if utf8::is_utf8( $chl );
-    utf8::encode( $action ) if utf8::is_utf8( $action );
-
     my %data = ( chl => $chl, text => $action );
     return if signal_plugin( "do", \%data );
     ( $chl, $action ) = ( $data{chl}, $data{text} );
+
+    utf8::encode($chl)    if utf8::is_utf8($chl);
+    utf8::encode($action) if utf8::is_utf8($action);
 
     if ( $chl =~ m#^/# ) {
         my $path = _resolve_file_output_path($chl);
