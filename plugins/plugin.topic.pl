@@ -42,6 +42,12 @@ sub route {
 sub update_topic {
     my $data = shift;
     Log "Topic in $data->{chl}: '$data->{topic}'";
+    if (    defined $topics{ $data->{chl} }{cur}
+        and defined $data->{topic}
+        and $topics{ $data->{chl} }{cur} eq $data->{topic} )
+    {
+        return;
+    }
     $topics{ $data->{chl} }{old} = $topics{ $data->{chl} }{cur};
     $topics{ $data->{chl} }{cur} = $data->{topic};
 }
@@ -61,7 +67,7 @@ sub restore_op {
 sub restore_topic {
     my ( $bag, $chl, $target ) = @_;
 
-    unless ( $topics{$target} ) {
+    unless ( $topics{$target} and defined $topics{$target}{old} ) {
         &say( $chl =>
               "Sorry, $bag->{who}, I don't know what was the earlier topic!" );
         return;
