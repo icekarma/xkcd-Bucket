@@ -94,22 +94,26 @@ sub settings {
 sub route {
     my ( $package, $sig, $data ) = @_;
 
-    if ($data->{chl} ne &config("logchannel") and
-      rand(100) < &config("rotate")) {
-        $data->{text} = &rotate($data->{text});
-        
+    my $logchl = &config("logchannel");
+    if ( ( not defined $logchl or $data->{chl} ne $logchl )
+        and rand(100) < &config("rotate") )
+    {
+        $data->{text} = &rotate( $data->{text} );
     }
 
     return 0;
 }
 
 sub rotate {
-    my ( $text ) = @_;
-    return join "", 
-           reverse 
-           map { $table{$_} || $_ } 
-           split //,
-           lc $text;
+    my ($text) = @_;
+    return join "",
+      reverse
+      map {
+        exists $table{$_}       ? $table{$_}
+        : exists $table{ lc $_ } ? $table{ lc $_ }
+        : $_
+      }
+      split //, $text;
 }
 
 sub flip {
