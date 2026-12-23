@@ -916,7 +916,7 @@ sub parse_add_args {
 
 sub mode {
     my ( $chl, $mode, $timeout ) = @_;
-    $irc->yield( mode => $chl, $mode );
+    $irc->yield( mode => $chl, "+$mode" );
     $timeout ||= 300;    # default timeout is 5 minutes if it's not specified
     $irc->delay( [ mode => $chl, "-$mode" ], $timeout );
     $mode_set{$chl}{$mode} = time;
