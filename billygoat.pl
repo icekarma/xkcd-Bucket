@@ -1,6 +1,7 @@
-#!/usr/bin/perl -w
+#!/usr/bin/perl
 
 use strict;
+use warnings;
 use POE;
 use POE::Component::IRC;
 use POE::Component::IRC::State;
@@ -56,14 +57,14 @@ my @banlist;
 
 # set up defaults
 $config->{kick_msg} ||= "kicked";
-$config->{action} = &normalize_action( $config->{action} || "knockout" );
+$config->{action} = normalize_action( $config->{action} || "knockout" );
 $config->{channels} ||= "*";
 foreach my $rule ( @{ $config->{re_list} || [] } ) {
-    $rule->[ACTION] = &normalize_action( $rule->[ACTION] )
+    $rule->[ACTION] = normalize_action( $rule->[ACTION] )
       if defined $rule->[ACTION];
 }
 
-&calculate_re;
+calculate_re();
 
 if ( length $pass ) {
     $irc->plugin_add( 'NickServID',
@@ -90,9 +91,9 @@ POE::Session->create(
 
         # irc_352         => \&event_dump, # who replies
         _default => sub {
-            return unless DEBUG;
+            return unless DEBUG();
             return if $_[ARG0] eq 'irc_ping';
-            &event_dump(@_);
+            event_dump(@_);
             0;
         },
     },
@@ -165,8 +166,8 @@ sub irc_on_join {
     my $lwho = lc $who;
 
     if ( $kicks{$lchl}{$lwho} and time - $kicks{$lchl}{$lwho} <= 1 ) {
-        &ban( $chl, "*!$mask", 60 );
-        &kick( $chl, $who,
+        ban( $chl, "*!$mask", 60 );
+        kick( $chl, $who,
             "Turn off your autojoin. Or type more slowly.  *mutter*" );
         $irc->yield( privmsg => $channel =>
               "$who autojoined $chl after being kicked.  Undoing." );
@@ -254,9 +255,9 @@ sub irc_on_topic {
               "$who changed the topic in $chl badly.  Undoing." );
 
         if ( ref $info eq 'HASH' and defined $info->{Userhost} ) {
-            &ban( $chl, "*!$info->{Userhost}", 300 );
+            ban( $chl, "*!$info->{Userhost}", 300 );
         }
-        &kick( $chl, $who, "Leave the topic alone.  *mutter*" );
+        kick( $chl, $who, "Leave the topic alone.  *mutter*" );
         $irc->yield( mode => $chl, "+t" );
         $irc->delay( [ mode => $chl, "-t" ], 300 );
 
@@ -329,7 +330,7 @@ sub irc_on_msg {
         if ( $cmd eq 'add' ) {
 
             # parse the options
-            my %args = &parse_add_args($arg);
+            my %args = parse_add_args($arg);
             $args{channel} ||= $config->{channels};
             $args{action}  ||= $config->{action};
             $args{timeout} ||= 0;
@@ -361,9 +362,9 @@ sub irc_on_msg {
                     $args{range},
                     $args{continue},
                   ];
-                &calculate_re;
-                &save;
-                &echo( $who, $chl, "Added '$arg'" );
+                calculate_re();
+                save();
+                echo( $who, $chl, "Added '$arg'" );
             }
         } elsif ( $cmd eq 'edit' ) {
 
@@ -377,7 +378,7 @@ sub irc_on_msg {
             }
 
             # parse the rest of the options
-            my %args = &parse_add_args($arg);
+            my %args = parse_add_args($arg);
             if ( defined $args{re} ) {
                 $args{re} =~ s/^\s+|\s+$//g;
                 if ( length $args{re} ) {
@@ -411,10 +412,10 @@ sub irc_on_msg {
                 $config->{re_list}[$number][RE] = $args{re}
                   if ( defined $args{re} and length $args{re} );
                 $irc->yield( privmsg => $chl =>
-                      &format_rule( $number + 1, $config->{re_list}[$number] )
+                      format_rule( $number + 1, $config->{re_list}[$number] )
                 );
-                &calculate_re;
-                &save;
+                calculate_re();
+                save();
             } else {
                 $irc->yield( privmsg => $chl => "No such rule!" );
             }
@@ -426,9 +427,9 @@ sub irc_on_msg {
                 and $arg <= @$rules )
             {
                 my $line = splice( @$rules, $arg - 1, 1 );
-                &calculate_re;
-                &save;
-                &echo( $who, $chl, "Removed line #$arg: $line->[RE]" );
+                calculate_re();
+                save();
+                echo( $who, $chl, "Removed line #$arg: $line->[RE]" );
             } else {
                 my $shown = defined $arg ? $arg : '';
                 $irc->yield( privmsg => $chl => "Invalid line number $shown" );
@@ -443,7 +444,7 @@ sub irc_on_msg {
             if ( defined $arg and $arg =~ /^\d+$/ ) {
                 if ( $arg >= 1 and $arg <= @$rules ) {
                     $irc->yield( privmsg => $chl =>
-                          &format_rule( $arg, $rules->[ $arg - 1 ] ) );
+                          format_rule( $arg, $rules->[ $arg - 1 ] ) );
                 } else {
                     $irc->yield(
                         privmsg => $chl => "Invalid rule number $arg" );
@@ -459,7 +460,7 @@ sub irc_on_msg {
                 }
                 foreach my $idx ( $start .. $end ) {
                     $irc->yield( privmsg => $chl =>
-                          &format_rule( $idx, $rules->[ $idx - 1 ] ) );
+                          format_rule( $idx, $rules->[ $idx - 1 ] ) );
                 }
             } elsif ( defined $arg and $arg =~ /\S/ ) {
                 eval { qr/$arg/i };
@@ -476,7 +477,7 @@ sub irc_on_msg {
                       or ( defined $rule->[MESSAGE]
                           and $rule->[MESSAGE] =~ /$arg/i );
                     $irc->yield(
-                        privmsg => $chl => &format_rule( $num, $rule ) );
+                        privmsg => $chl => format_rule( $num, $rule ) );
                 }
             } else {
                 $irc->yield(
@@ -489,8 +490,8 @@ sub irc_on_msg {
             }
             $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
             $config->{nostar}{ lc $arg } = 1;
-            &save;
-            &echo( $who, $chl, "$arg will not activate '*' rules" );
+            save();
+            echo( $who, $chl, "$arg will not activate '*' rules" );
         } elsif ( $cmd eq 'star' ) {
             unless ( $arg =~ /^#?[-\w]+$/ ) {
                 $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
@@ -499,14 +500,14 @@ sub irc_on_msg {
             $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
             delete $config->{nostar}{$arg};
             delete $config->{nostar}{ lc $arg };
-            &save;
-            &echo( $who, $chl, "$arg will activate '*' rules" );
+            save();
+            echo( $who, $chl, "$arg will activate '*' rules" );
         } elsif ( $cmd eq 'ignore' ) {
             if ( $arg =~ /^[A-Za-z_\-\[\]\\^{}|`][A-Za-z0-9_\-\[\]\\^{}|`]*$/ )
             {
                 $config->{ignore}{ lc $arg } = 1;
-                &save;
-                &echo( $who, $chl, "Ignoring $arg" );
+                save();
+                echo( $who, $chl, "Ignoring $arg" );
             } else {
                 $irc->yield( privmsg => $chl => "Invalid nick '$arg'" );
             }
@@ -514,8 +515,8 @@ sub irc_on_msg {
             if ( $arg =~ /^[A-Za-z_\-\[\]\\^{}|`][A-Za-z0-9_\-\[\]\\^{}|`]*$/ )
             {
                 delete $config->{ignore}{ lc $arg };
-                &save;
-                &echo( $who, $chl, "Not ignoring $arg" );
+                save();
+                echo( $who, $chl, "Not ignoring $arg" );
             } else {
                 $irc->yield( privmsg => $chl => "Invalid nick '$arg'" );
             }
@@ -523,7 +524,7 @@ sub irc_on_msg {
             if ( $arg =~ /^#?[-\w]+$/ ) {
                 $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
                 $irc->yield( part => $arg );
-                &echo( $who, $chl, "Leaving $arg" );
+                echo( $who, $chl, "Leaving $arg" );
                 delete $topics{ lc $arg };
             } else {
                 $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
@@ -532,7 +533,7 @@ sub irc_on_msg {
             if ( $arg =~ /^#?[-\w]+$/ ) {
                 $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
                 $irc->yield( join => $arg );
-                &echo( $who, $chl, "Joining $arg" );
+                echo( $who, $chl, "Joining $arg" );
                 $topics{ lc $arg } = undef;
             } else {
                 $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
@@ -541,8 +542,8 @@ sub irc_on_msg {
             if ( $arg =~ /^#?[-\w]+$/ ) {
                 $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
                 $config->{autojoin}{$arg} = 1;
-                &save;
-                &echo( $who, $chl, "$arg added to autojoin" );
+                save();
+                echo( $who, $chl, "$arg added to autojoin" );
             } else {
                 $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
             }
@@ -550,8 +551,8 @@ sub irc_on_msg {
             if ( $arg =~ /^#?[-\w]+$/ ) {
                 $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
                 delete $config->{autojoin}{$arg};
-                &save;
-                &echo( $who, $chl, "$arg removed from autojoin" );
+                save();
+                echo( $who, $chl, "$arg removed from autojoin" );
             } else {
                 $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
             }
@@ -561,9 +562,9 @@ sub irc_on_msg {
                 return;
             }
             $irc->yield( nick => $arg );
-            &echo( $who, $chl, "nicking to $arg" );
+            echo( $who, $chl, "nicking to $arg" );
         } elsif ( $cmd eq 'restart' ) {
-            &echo( $who, $chl, "restarting" );
+            echo( $who, $chl, "restarting" );
             $irc->yield( quit => "Restarting" );
         } elsif ( $cmd eq 'banlist' ) {
             if ( $arg =~ /\S/ ) {
@@ -573,7 +574,7 @@ sub irc_on_msg {
                         if ( index( $_, $arg ) >= 0 ) {
                             if ( $found++ < 20 ) {
                                 $irc->yield(
-                                    privmsg => $chl => &format_ban($ban) );
+                                    privmsg => $chl => format_ban($ban) );
                             }
                             last;
                         }
@@ -709,7 +710,7 @@ sub irc_on_public {
     my $msg = $_[ARG2];
 
     if ( lc $chl eq lc $channel ) {
-        &irc_on_msg(@_);
+        irc_on_msg(@_);
         return;
     }
 
@@ -718,14 +719,14 @@ sub irc_on_public {
         return;
     }
 
-    my $matched = &act( $chl, $chl, $who, $_[ARG0], $msg );
+    my $matched = act( $chl, $chl, $who, $_[ARG0], $msg );
     if (    not $matched
         and not exists $config->{nostar}{$chl}
         and not exists $config->{nostar}{ lc $chl } )
     {
-        &act( $chl, "*", $who, $_[ARG0], $msg );
+        act( $chl, "*", $who, $_[ARG0], $msg );
     }
-    &_check_stopwords( $chl, $who, $_[ARG0], $msg );
+    _check_stopwords( $chl, $who, $_[ARG0], $msg );
 
     if (   $irc->is_channel_operator( $channel, $who )
         or $irc->is_channel_owner( $channel, $who )
@@ -804,7 +805,7 @@ sub act {
             next unless $re->[COMPILED];
             next unless $msg =~ $re->[COMPILED];
 
-            my $banmask = &_ban_mask($userhost);
+            my $banmask = _ban_mask($userhost);
 
             Log( "Matched: ", Dumper $re);
 
@@ -829,39 +830,39 @@ sub act {
 
             if ( $re->[ACTION] eq 'kick' ) {
                 Log("kicking ($chl: $timeout) $re->[MESSAGE]");
-                &yield_or_delay(
+                yield_or_delay(
                     $timeout,
                     kick => $chl,
                     $who, $re->[MESSAGE] || "PUNT"
                 );
             } elsif ( $re->[ACTION] eq 'say' ) {
                 Log("saying ($chl: $timeout) $re->[MESSAGE]");
-                &yield_or_delay(
+                yield_or_delay(
                     $timeout,
                     privmsg => $chl,
                     $re->[MESSAGE] || "Goatgoatgoat"
                 );
             } elsif ( $re->[ACTION] eq 'do' ) {
                 Log("doing ($chl: $timeout) $re->[MESSAGE]");
-                &yield_or_delay(
+                yield_or_delay(
                     $timeout,
                     ctcp => $chl,
                     "ACTION $re->[MESSAGE]"
                 );
             } elsif ( $re->[ACTION] eq 'kickban' ) {
                 Log("kbing ($chl) $banmask, $re->[MESSAGE]");
-                &ban( $chl, $banmask );
-                &kick( $chl, $who, $re->[MESSAGE] );
+                ban( $chl, $banmask );
+                kick( $chl, $who, $re->[MESSAGE] );
             } elsif ( $re->[ACTION] eq 'knockout' ) {
                 my $ban_time = $timeout || $config->{timeout} || 300;
                 Log("koing ($chl) $banmask, $re->[MESSAGE] for $ban_time");
-                &ban( $chl, $banmask, $ban_time );
-                &kick( $chl, $who, $re->[MESSAGE] );
+                ban( $chl, $banmask, $ban_time );
+                kick( $chl, $who, $re->[MESSAGE] );
             } elsif ( $re->[ACTION] eq 'shutup' ) {
                 my $ban_time = $timeout || $config->{timeout} || 300;
                 Log( "shutting up ($chl) $banmask, $re->[MESSAGE] for $ban_time"
                 );
-                &ban( $chl, "~q:$banmask", $ban_time );
+                ban( $chl, "~q:$banmask", $ban_time );
                 if ( $re->[MESSAGE] ) {
                     $irc->yield( privmsg => $chl => $re->[MESSAGE] );
                 }
@@ -895,7 +896,7 @@ sub act {
                     $irc->yield( privmsg => $chl =>
                             "Locking down channel. If you can't speak, register your nick. "
                           . "/msg nickserv help register" );
-                    &mode( $chl, $mode, $timeout );
+                    mode( $chl, $mode, $timeout );
                 }
             }
 
@@ -921,11 +922,11 @@ sub _check_stopwords {
             next;
         }
 
-        my $banmask = &_ban_mask($userhost);
+        my $banmask = _ban_mask($userhost);
         $irc->yield( privmsg => $channel => "$who triggered stopword $stop" );
         Log "$who triggered stopword $stop in $chl";
-        &ban( $chl, $banmask, 300 );
-        &kick( $chl, $who, "Jackpot!!!" );
+        ban( $chl, $banmask, 300 );
+        kick( $chl, $who, "Jackpot!!!" );
 
         delete $stopword{$stop};
         last;
