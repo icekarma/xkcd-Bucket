@@ -71,7 +71,21 @@ $SIG{CHLD} = 'IGNORE';
 $|++;
 
 ### IRC portion
-my $configfile = shift || "/home/bucket/etc/bucket.yml";
+my $configfile = shift;
+if ( !defined $configfile || !length $configfile ) {
+    my %seen;
+    my @candidates = grep { !$seen{$_}++ } (
+        "$FindBin::Bin/../etc/bucket.yml",
+        "$FindBin::RealBin/../etc/bucket.yml",
+        "$FindBin::Bin/bucket.yml",
+        "$FindBin::RealBin/bucket.yml",
+        "/etc/bucket/bucket.yml",
+        "/etc/bucket.yml",
+    );
+    ($configfile) = grep { -f $_ } @candidates;
+    die "No config file found (searched: @candidates); pass a path as an argument\n"
+      unless defined $configfile;
+}
 my $config     = LoadFile($configfile);
 my $nick       = config("nick") || "Bucket";
 my $pass       = config("password") || "somethingsecret";
