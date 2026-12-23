@@ -27,7 +27,21 @@ use constant {
 $|++;
 
 ### Configuration & IRC setup
-my $configfile = shift || "/home/billygoat/etc/billygoat.yml";
+my $configfile = shift;
+if ( !defined $configfile || !length $configfile ) {
+    my %seen;
+    my @candidates = grep { !$seen{$_}++ } (
+        "$FindBin::Bin/../etc/billygoat.yml",
+        "$FindBin::RealBin/../etc/billygoat.yml",
+        "$FindBin::Bin/billygoat.yml",
+        "$FindBin::RealBin/billygoat.yml",
+        "/etc/billygoat/billygoat.yml",
+        "/etc/billygoat.yml",
+    );
+    ($configfile) = grep { -f $_ } @candidates;
+    die "No config file found (searched: @candidates); pass a path as an argument\n"
+      unless defined $configfile;
+}
 my $config     = LoadFile($configfile);
 
 sub DEBUG {
