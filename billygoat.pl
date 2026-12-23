@@ -35,7 +35,7 @@ my $pass    = "sekret";
 my ($irc)   = POE::Component::IRC::State->spawn();
 my $configfile = "/path/to/config/billygoat.yml";
 my $config     = LoadFile($configfile);
-my %topics     = ( $channel => 1 );
+my %topics     = ( lc $channel => 1 );
 my %stopword;
 my $last_timer;
 my $last_timer_chl;
@@ -179,27 +179,37 @@ sub irc_on_jointopic {
     $topic =~ s/ ARRAY\(0x\w+\)$//;
 
     Log "Topic in /$chl/: '$topic'";
-    $topics{$chl} = $topic;
+    $topics{ lc $chl } = $topic;
 }
 
 sub irc_on_topic {
     my ( $who, $chl, $topic ) = ( $_[ARG0], $_[ARG1], $_[ARG2] );
     $who =~ s/!.*//;
+    my $lchl = lc $chl;
 
     Log "$who set topic in $chl: $topic";
-    unless ( $topics{$chl} ) {
-        $topics{$chl} = $topic;
+    unless ( defined $topics{$lchl} ) {
+        $topics{$lchl} = $topic;
         return;
     }
 
     Log "$who changed the topic in $chl:";
-    Log "  Old topic: $topics{$chl}";
+    Log "  Old topic: $topics{$lchl}";
     Log "  New topic: $topic";
 
+    my $is_op =
+         $irc->is_channel_operator( $channel, $who )
+      || $irc->is_channel_owner( $channel, $who )
+      || $irc->is_channel_admin( $channel, $who )
+      || $irc->is_channel_operator( $chl, $who )
+      || $irc->is_channel_owner( $chl, $who )
+      || $irc->is_channel_admin( $chl, $who );
+
     if (
-            $who ne $nick
-        and $topics{$chl} =~ /\|/
-        and ( length $topic < 0.5 * length $topics{$chl}
+            lc $who ne lc $nick
+        and not $is_op
+        and $topics{$lchl} =~ /\|/
+        and ( length $topic < 0.5 * length $topics{$lchl}
             or $topic !~ /\|.*\|/ )
       )
     {
@@ -208,19 +218,19 @@ sub irc_on_topic {
         $irc->yield( privmsg => $channel =>
               "$who changed the topic in $chl badly.  Undoing." );
 
-        &ban( $chl, $info->{Userhost}, 300 );
+        if ( ref $info eq 'HASH' and defined $info->{Userhost} ) {
+            &ban( $chl, "*!$info->{Userhost}", 300 );
+        }
         &kick( $chl, $who, "Leave the topic alone.  *mutter*" );
         $irc->yield( mode => $chl, "+t" );
         $irc->delay( [ mode => $chl, "-t" ], 300 );
 
-        if ( exists $topics{$chl} ) {
-            Log "Restoring topic to $topics{$chl}";
-
-            $irc->yield( topic => $chl => $topics{$chl} );
-        }
+        Log "Restoring topic to $topics{$lchl}";
+        $irc->yield( topic => $chl => $topics{$lchl} );
+        return;
     }
 
-    $topics{$chl} = $topic;
+    $topics{$lchl} = $topic;
 }
 
 sub irc_on_notice {
@@ -444,7 +454,7 @@ sub irc_on_msg {
                 $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
                 $irc->yield( part => $arg );
                 &echo( $who, $chl, "Leaving $arg" );
-                delete $topics{$arg};
+                delete $topics{ lc $arg };
             } else {
                 $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
             }
@@ -453,7 +463,7 @@ sub irc_on_msg {
                 $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
                 $irc->yield( join => $arg );
                 &echo( $who, $chl, "Joining $arg" );
-                $topics{$arg} = undef;
+                $topics{ lc $arg } = undef;
             } else {
                 $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
             }
