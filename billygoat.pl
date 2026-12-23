@@ -912,22 +912,38 @@ sub kick {
 }
 
 sub save {
-    DumpFile( $configfile, $config );
+    my %to_save = %$config;
+    delete $to_save{re};
+    if ( ref $to_save{re_list} eq 'ARRAY' ) {
+        $to_save{re_list} = [
+            map {
+                my @copy = @$_;
+                $copy[COMPILED] = undef if @copy > COMPILED;
+                \@copy;
+            } @{ $to_save{re_list} }
+        ];
+    }
+    DumpFile( $configfile, \%to_save );
 }
 
 sub calculate_re {
     delete $config->{re};
-    foreach my $re ( @{ $config->{re_list} } ) {
-        $config->{re}{ $re->[CHANNEL] } = join "|",
-          $config->{re}{ $re->[CHANNEL] },
-          $re->[RE];
-        eval { $re->[COMPILED] = qr/$re->[RE]/ };
+    my %by_chan;
+    foreach my $re ( @{ $config->{re_list} || [] } ) {
+        my $compiled = eval { qr/$re->[RE]/i };
         if ($@) {
             Log "Failed to compile $re->[RE]: $@";
+            $re->[COMPILED] = undef;
+            next;
+        }
+        $re->[COMPILED] = $compiled;
+        for my $chan ( split ' ', ( $re->[CHANNEL] || '*' ) ) {
+            push @{ $by_chan{$chan} }, "(?:$re->[RE])";
         }
     }
-    foreach my $chan ( keys %{ $config->{re} } ) {
-        $config->{re}{$chan} = qr/$config->{re}{$chan}/i;
+    foreach my $chan ( keys %by_chan ) {
+        my $combined = join "|", @{ $by_chan{$chan} };
+        $config->{re}{$chan} = qr/$combined/i;
     }
     print "RE: ", Dumper $config->{re};
 }
