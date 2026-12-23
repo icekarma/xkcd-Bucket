@@ -82,9 +82,11 @@ POE::Session->create(
         irc_332         => \&irc_on_jointopic,
         irc_331         => \&irc_on_jointopic,
         irc_367         => \&irc_on_banlist,
-        irc_chan_mode   => \&irc_on_chanmode,
-        irc_kick        => \&irc_on_kick,
-        irc_join        => \&irc_on_join,
+        irc_chan_mode    => \&irc_on_chanmode,
+        irc_kick         => \&irc_on_kick,
+        irc_join         => \&irc_on_join,
+        irc_nick         => \&irc_on_nick,
+        irc_disconnected => \&irc_on_disconnect,
 
         # irc_352         => \&event_dump, # who replies
         _default => sub {
@@ -158,9 +160,11 @@ sub irc_on_chanmode {
 
 sub irc_on_join {
     my ( $who, $mask ) = split /!/, $_[ARG0];
-    my $chl = $_[ARG1];
+    my $chl  = $_[ARG1];
+    my $lchl = lc $chl;
+    my $lwho = lc $who;
 
-    if ( $kicks{$chl}{$who} and time - $kicks{$chl}{$who} <= 1 ) {
+    if ( $kicks{$lchl}{$lwho} and time - $kicks{$lchl}{$lwho} <= 1 ) {
         &ban( $chl, "*!$mask", 60 );
         &kick( $chl, $who,
             "Turn off your autojoin. Or type more slowly.  *mutter*" );
@@ -168,8 +172,23 @@ sub irc_on_join {
               "$who autojoined $chl after being kicked.  Undoing." );
     }
 
-    delete $kicks{$chl}{$who};
+    delete $kicks{$lchl}{$lwho};
+}
 
+sub irc_on_nick {
+    my ($who) = split /!/, $_[ARG0];
+    my $newnick = $_[ARG1];
+
+    if ( lc $who eq lc $nick ) {
+        Log "Nick changed from $nick to $newnick";
+        $nick = $newnick;
+    }
+}
+
+sub irc_on_disconnect {
+    Log("Disconnected...");
+    $irc->call( unregister => 'all' );
+    exit;
 }
 
 sub irc_on_kick {
@@ -187,7 +206,7 @@ sub irc_on_kick {
         }
     }
 
-    $kicks{$chl}{$kickee} = time;
+    $kicks{ lc $chl }{ lc $kickee } = time;
 }
 
 sub irc_on_jointopic {
@@ -299,11 +318,13 @@ sub irc_on_msg {
         or $irc->is_channel_admin( $channel, $who ) )
     {    # only ops can give actual commands
         if ( substr( $chl, 0, 1 ) eq '#' ) {
-            return unless $msg =~ s/^\s*$nick[:,]\s*//i;
+            return unless $msg =~ s/^\s*\Q$nick\E[:,]\s*//i;
         } else {
             $chl = $who;
         }
         my ( $cmd, $arg ) = split ' ', $msg, 2;
+        return unless defined $cmd;
+        $arg = '' unless defined $arg;
 
         if ( $cmd eq 'add' ) {
 
@@ -462,17 +483,27 @@ sub irc_on_msg {
                     privmsg => $chl => "Not listing the entire list." );
             }
         } elsif ( $cmd eq 'nostar' ) {
+            unless ( $arg =~ /^#?[-\w]+$/ ) {
+                $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
+                return;
+            }
             $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
-            $config->{nostar}{$arg} = 1;
+            $config->{nostar}{ lc $arg } = 1;
             &save;
             &echo( $who, $chl, "$arg will not activate '*' rules" );
         } elsif ( $cmd eq 'star' ) {
+            unless ( $arg =~ /^#?[-\w]+$/ ) {
+                $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
+                return;
+            }
             $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
             delete $config->{nostar}{$arg};
+            delete $config->{nostar}{ lc $arg };
             &save;
             &echo( $who, $chl, "$arg will activate '*' rules" );
         } elsif ( $cmd eq 'ignore' ) {
-            if ( $arg =~ /^\w+$/ ) {
+            if ( $arg =~ /^[A-Za-z_\-\[\]\\^{}|`][A-Za-z0-9_\-\[\]\\^{}|`]*$/ )
+            {
                 $config->{ignore}{ lc $arg } = 1;
                 &save;
                 &echo( $who, $chl, "Ignoring $arg" );
@@ -480,7 +511,8 @@ sub irc_on_msg {
                 $irc->yield( privmsg => $chl => "Invalid nick '$arg'" );
             }
         } elsif ( $cmd eq 'unignore' ) {
-            if ( $arg =~ /^\w+$/ ) {
+            if ( $arg =~ /^[A-Za-z_\-\[\]\\^{}|`][A-Za-z0-9_\-\[\]\\^{}|`]*$/ )
+            {
                 delete $config->{ignore}{ lc $arg };
                 &save;
                 &echo( $who, $chl, "Not ignoring $arg" );
@@ -524,11 +556,15 @@ sub irc_on_msg {
                 $irc->yield( privmsg => $chl => "Invalid channel name '$arg'" );
             }
         } elsif ( $cmd eq 'nick' ) {
+            unless ( $arg =~ /\S/ ) {
+                $irc->yield( privmsg => $chl => "Invalid nick '$arg'" );
+                return;
+            }
             $irc->yield( nick => $arg );
             &echo( $who, $chl, "nicking to $arg" );
         } elsif ( $cmd eq 'restart' ) {
             &echo( $who, $chl, "restarting" );
-            exit;
+            $irc->yield( quit => "Restarting" );
         } elsif ( $cmd eq 'banlist' ) {
             if ( $arg =~ /\S/ ) {
                 my $found = 0;
@@ -672,7 +708,7 @@ sub irc_on_public {
     $chl = $chl->[0];
     my $msg = $_[ARG2];
 
-    if ( $chl eq $channel ) {
+    if ( lc $chl eq lc $channel ) {
         &irc_on_msg(@_);
         return;
     }
@@ -683,7 +719,10 @@ sub irc_on_public {
     }
 
     my $matched = &act( $chl, $chl, $who, $_[ARG0], $msg );
-    if ( not $matched and not exists $config->{nostar}{$chl} ) {
+    if (    not $matched
+        and not exists $config->{nostar}{$chl}
+        and not exists $config->{nostar}{ lc $chl } )
+    {
         &act( $chl, "*", $who, $_[ARG0], $msg );
     }
     &_check_stopwords( $chl, $who, $_[ARG0], $msg );
@@ -692,9 +731,10 @@ sub irc_on_public {
         or $irc->is_channel_owner( $channel, $who )
         or $irc->is_channel_admin( $channel, $who ) )
     {
-        if ( $msg =~ /^$nick[:,]\s*stopword (.*)/i ) {
+        if ( $msg =~ /^\Q$nick\E[:,]\s*stopword (.*)/i ) {
             my $arg = $1;
             $arg =~ s/^\s+|\s+$//g;
+            return unless length $arg;
             $stopword{$arg} = [ $chl, time ];
             $irc->yield( privmsg => $chl =>
                   "Okay, next person to say '$arg' gets kickbanned." );
@@ -703,20 +743,28 @@ sub irc_on_public {
             return;
         }
 
-        if ( $msg =~ /^$nick[:,] extend (?:that )?(?:by )?(\d+) *([mh])/ ) {
-            if ($last_timer) {
+        if (
+            $msg =~
+            /^\Q$nick\E[:,]\s*extend (?:that )?(?:by )?(\d+)\s*([smhd])/i )
+        {
+            my ( $amount, $unit ) = ( $1, lc $2 );
+            my %mult = ( s => 1, m => 60, h => 3600, d => 86400 );
+            if (    $last_timer
+                and defined $last_timer_chl
+                and $last_timer_chl eq lc $chl )
+            {
                 my $flags = $irc->delay_remove($last_timer);
-                $last_expire += $1 * ( $2 eq 'm' ? 60 : 3600 );
+                $last_expire += $amount * $mult{$unit};
                 if ( ref $flags and $last_expire > time ) {
                     my $mask = $flags->[3];
                     $last_timer = $irc->delay( $flags, $last_expire - time );
                     $irc->yield(
                         privmsg => $chl => "Okay, extending $mask ban." );
                     $irc->yield( privmsg => $channel =>
-                            "$who set extended ban by $1$2, now expiring in "
+                            "$who set extended ban by $amount$unit, now expiring in "
                           . ( $last_expire - time )
                           . " seconds." );
-                    Log "$who extended ban in $chl by $1$2";
+                    Log "$who extended ban in $chl by $amount$unit";
                     return;
                 }
             }
@@ -743,14 +791,15 @@ sub _ban_mask {
 sub act {
     my ( $chl, $chanmask, $who, $userhost, $msg ) = @_;
     my $matched = 0;
+    my $lchan   = lc $chanmask;
 
-    if ( defined $config->{re}{$chanmask} and $msg =~ $config->{re}{$chanmask} )
+    if ( defined $config->{re}{$lchan} and $msg =~ $config->{re}{$lchan} )
     {
         my $c = 0;
         foreach my $re ( @{ $config->{re_list} } ) {
             $c++;
             next
-              unless grep { lc $_ eq lc $chanmask }
+              unless grep { lc $_ eq $lchan }
               split ' ', ( $re->[CHANNEL] || '' );
             next unless $re->[COMPILED];
             next unless $msg =~ $re->[COMPILED];
@@ -1075,7 +1124,7 @@ sub calculate_re {
         }
         $re->[COMPILED] = $compiled;
         for my $chan ( split ' ', ( $re->[CHANNEL] || '*' ) ) {
-            push @{ $by_chan{$chan} }, "(?:$re->[RE])";
+            push @{ $by_chan{ lc $chan } }, "(?:$re->[RE])";
         }
     }
     foreach my $chan ( keys %by_chan ) {
