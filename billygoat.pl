@@ -644,9 +644,11 @@ sub irc_on_public {
         return;
     }
 
-    &act( $chl, $chl, $who, $_[ARG0], $msg )
-      or not exists $config->{nostar}{$chl}
-      and &act( $chl, "*", $who, $_[ARG0], $msg );
+    my $matched = &act( $chl, $chl, $who, $_[ARG0], $msg );
+    if ( not $matched and not exists $config->{nostar}{$chl} ) {
+        &act( $chl, "*", $who, $_[ARG0], $msg );
+    }
+    &_check_stopwords( $chl, $who, $_[ARG0], $msg );
 
     if (   $irc->is_channel_operator( $channel, $who )
         or $irc->is_channel_owner( $channel, $who )
@@ -687,8 +689,22 @@ sub irc_on_public {
     }
 }
 
+sub _ban_mask {
+    my ($userhost) = @_;
+    my $mask = $userhost;
+    $mask =~ s/^.*!/*!/;
+    if ( $mask =~ /^(\*![^@]+@)(\d+\.\d+\.\d+)\.\d+$/ ) {
+        return "$1$2.*";
+    }
+    if ( $mask =~ /^(\*![^@]+@)[^.]+\.([^.]+\..+)$/ ) {
+        return "$1*.$2";
+    }
+    return $mask;
+}
+
 sub act {
     my ( $chl, $chanmask, $who, $userhost, $msg ) = @_;
+    my $matched = 0;
 
     if ( defined $config->{re}{$chanmask} and $msg =~ $config->{re}{$chanmask} )
     {
@@ -701,12 +717,7 @@ sub act {
             next unless $re->[COMPILED];
             next unless $msg =~ $re->[COMPILED];
 
-            if ( $userhost =~ /ip$/i ) {
-                $userhost =~ s/@[^.]+\./@*./;
-            } else {
-                $userhost =~ s/@[^.]+\./@*./;
-            }
-            $userhost =~ s/^.*!/*!/;
+            my $banmask = &_ban_mask($userhost);
 
             Log( "Matched: ", Dumper $re);
 
@@ -717,8 +728,8 @@ sub act {
                 }
             }
 
-            my $timeout = $re->[TIMEOUT];
-            if ( $re->[TIMEOUT] and $re->[RANGE] ) {
+            my $timeout = $re->[TIMEOUT] || 0;
+            if ( $re->[TIMEOUT] and $re->[RANGE] and $re->[RANGE] > $re->[TIMEOUT] ) {
                 $timeout += int( rand( $re->[RANGE] - $re->[TIMEOUT] ) );
                 $irc->yield( privmsg => $channel =>
                         "$who triggered $re->[ACTION] (rule $c: /$re->[RE]/) "
@@ -751,19 +762,19 @@ sub act {
                     "ACTION $re->[MESSAGE]"
                 );
             } elsif ( $re->[ACTION] eq 'kickban' ) {
-                Log("kbing ($chl) $userhost, $re->[MESSAGE]");
-                &ban( $chl, $userhost );
+                Log("kbing ($chl) $banmask, $re->[MESSAGE]");
+                &ban( $chl, $banmask );
                 &kick( $chl, $who, $re->[MESSAGE] );
             } elsif ( $re->[ACTION] eq 'knockout' ) {
                 my $ban_time = $timeout || $config->{timeout} || 300;
-                Log("koing ($chl) $userhost, $re->[MESSAGE] for $ban_time");
-                &ban( $chl, $userhost, $ban_time );
+                Log("koing ($chl) $banmask, $re->[MESSAGE] for $ban_time");
+                &ban( $chl, $banmask, $ban_time );
                 &kick( $chl, $who, $re->[MESSAGE] );
             } elsif ( $re->[ACTION] eq 'shutup' ) {
                 my $ban_time = $timeout || $config->{timeout} || 300;
-                Log( "shutting up ($chl) $userhost, $re->[MESSAGE] for $ban_time"
+                Log( "shutting up ($chl) $banmask, $re->[MESSAGE] for $ban_time"
                 );
-                &ban( $chl, "~q:$userhost", $ban_time );
+                &ban( $chl, "~q:$banmask", $ban_time );
                 if ( $re->[MESSAGE] ) {
                     $irc->yield( privmsg => $chl => $re->[MESSAGE] );
                 }
@@ -801,12 +812,21 @@ sub act {
                 }
             }
 
-            last unless $re->[CONTINUE];
+            if ( not $re->[CONTINUE] ) {
+                $matched = 1;
+                last;
+            }
         }
     }
 
+    return $matched;
+}
+
+sub _check_stopwords {
+    my ( $chl, $who, $userhost, $msg ) = @_;
+
     foreach my $stop ( keys %stopword ) {
-        next unless $chl eq $stopword{$stop}[0];
+        next unless lc $chl eq lc $stopword{$stop}[0];
         next unless $msg =~ /\b\Q$stop\E\b/i;
 
         if ( time - $stopword{$stop}[1] > 600 ) {
@@ -814,16 +834,10 @@ sub act {
             next;
         }
 
-        if ( $userhost =~ /ip$/i ) {
-            $userhost =~ s/@[^.]+\./@*./;
-        } else {
-            $userhost =~ s/@[^.]+\./@*./;
-        }
-
-        $userhost =~ s/^.*!/*!/;
+        my $banmask = &_ban_mask($userhost);
         $irc->yield( privmsg => $channel => "$who triggered stopword $stop" );
         Log "$who triggered stopword $stop in $chl";
-        &ban( $chl, $userhost, 300 );
+        &ban( $chl, $banmask, 300 );
         &kick( $chl, $who, "Jackpot!!!" );
 
         delete $stopword{$stop};
