@@ -669,7 +669,9 @@ sub act {
         my $c = 0;
         foreach my $re ( @{ $config->{re_list} } ) {
             $c++;
-            next unless $re->[CHANNEL] eq $chanmask;
+            next
+              unless grep { lc $_ eq lc $chanmask }
+              split ' ', ( $re->[CHANNEL] || '' );
             next unless $re->[COMPILED];
             next unless $msg =~ $re->[COMPILED];
 
@@ -861,8 +863,10 @@ sub normalize_action {
 
 sub parse_add_args {
     my $arg = shift;
+    $arg = '' unless defined $arg;
     my %args;
-    if ( $arg =~ s/(?:-?channels?|-?chls?|-c)(?: +|:)("[^"]+"|\S+)\b\s*//i ) {
+    if ( $arg =~ s/(?:-?channels?|-?chls?|-c)(?: +|:)("[^"]+"|\S+)(?:\s+|$)//i )
+    {
         $args{channel} = $1;
         $args{channel} =~ s/^"|"$//g;
     }
@@ -899,22 +903,23 @@ sub parse_add_args {
       )
     {
         $args{timeout} = $1;
-        if ( lc $2 eq 'm' ) {
+        my $u1 = defined $2 ? lc $2 : '';
+        if ( $u1 eq 'm' ) {
             $args{timeout} *= 60;
-        } elsif ( lc $2 eq 'h' ) {
+        } elsif ( $u1 eq 'h' ) {
             $args{timeout} *= 3600;
-        } elsif ( lc $2 eq 'd' ) {
+        } elsif ( $u1 eq 'd' ) {
             $args{timeout} *= 86400;
         }
 
         if ($3) {
             $args{range} = $3;
-
-            if ( lc $4 eq 'm' ) {
+            my $u2 = defined $4 ? lc $4 : '';
+            if ( $u2 eq 'm' ) {
                 $args{range} *= 60;
-            } elsif ( lc $4 eq 'h' ) {
+            } elsif ( $u2 eq 'h' ) {
                 $args{range} *= 3600;
-            } elsif ( lc $4 eq 'd' ) {
+            } elsif ( $u2 eq 'd' ) {
                 $args{range} *= 86400;
             }
         }
@@ -926,12 +931,12 @@ sub parse_add_args {
         $args{message} =~ s/^"|"$//g;
     }
 
-    if ( $arg =~ s/-?(?:probability|prob)(?: +|:)(\d+)%?\s*//i ) {
+    if ( $arg =~ s/-?(?:probability|prob)(?: +|:)(\d+(?:\.\d+)?)%?\s*//i ) {
         $args{chance} = $1;
     }
 
-    if ( $arg =~ s/-?(?:continue|cont)\s*//i ) {
-        $args{continue} = $1;
+    if ( $arg =~ s/-?(?:continue|cont)\b\s*//i ) {
+        $args{continue} = 1;
     }
 
     # whatever we have left is our RE
