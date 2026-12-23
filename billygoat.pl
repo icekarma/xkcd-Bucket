@@ -376,52 +376,68 @@ sub irc_on_msg {
                 $irc->yield( privmsg => $chl => "No such rule!" );
             }
         } elsif ( $cmd eq 'delete' ) {
-            if ( $arg =~ /^\d+$/ and $config->{re_list}[ $arg - 1 ] ) {
-                my $line = splice( @{ $config->{re_list} }, $arg - 1, 1 );
+            my $rules = $config->{re_list} || [];
+            if (    defined $arg
+                and $arg =~ /^\d+$/
+                and $arg >= 1
+                and $arg <= @$rules )
+            {
+                my $line = splice( @$rules, $arg - 1, 1 );
                 &calculate_re;
                 &save;
                 &echo( $who, $chl, "Removed line #$arg: $line->[RE]" );
             } else {
-                $irc->yield( privmsg => $chl => "Invalid line number $arg" );
+                my $shown = defined $arg ? $arg : '';
+                $irc->yield( privmsg => $chl => "Invalid line number $shown" );
             }
         } elsif ( $cmd eq 'list' ) {
-            if ( $arg and $arg !~ /^\d+$/ ) {
-                eval { qr/$arg/ };
+            my $rules = $config->{re_list} || [];
+            unless (@$rules) {
+                $irc->yield( privmsg => $chl => "List is empty." );
+                return;
+            }
+
+            if ( defined $arg and $arg =~ /^\d+$/ ) {
+                if ( $arg >= 1 and $arg <= @$rules ) {
+                    $irc->yield( privmsg => $chl =>
+                          &format_rule( $arg, $rules->[ $arg - 1 ] ) );
+                } else {
+                    $irc->yield(
+                        privmsg => $chl => "Invalid rule number $arg" );
+                }
+            } elsif ( defined $arg and $arg =~ /^(\d+)-(\d+)$/ ) {
+                my ( $start, $end ) = ( $1, $2 );
+                $start = 1      if $start < 1;
+                $end   = @$rules if $end > @$rules;
+                if ( $start > $end ) {
+                    $irc->yield(
+                        privmsg => $chl => "Invalid rule range $arg" );
+                    return;
+                }
+                foreach my $idx ( $start .. $end ) {
+                    $irc->yield( privmsg => $chl =>
+                          &format_rule( $idx, $rules->[ $idx - 1 ] ) );
+                }
+            } elsif ( defined $arg and $arg =~ /\S/ ) {
+                eval { qr/$arg/i };
                 if ($@) {
                     $irc->yield( privmsg => $chl => "Invalid RE /$arg/: $@" );
                     return;
                 }
 
                 my $num = 0;
-                foreach ( @{ $config->{re_list} } ) {
+                foreach my $rule (@$rules) {
                     $num++;
                     next
-                      unless $_->[RE] =~ qr/$arg/i
-                          or $_->[MESSAGE] =~ qr/$arg/i;
-                    $irc->yield( privmsg => $chl =>
-                          &format_rule( $num, $config->{re_list}[ $num - 1 ] )
-                    );
-                }
-
-                return;
-            }
-            if ( @{ $config->{re_list} } ) {
-                if ( $arg and $arg =~ /^\d+$/ ) {
-                    $irc->yield( privmsg => $chl =>
-                          &format_rule( $arg, $config->{re_list}[ $arg - 1 ] )
-                    );
-                } elsif ( $arg and $arg =~ /^(\d+)-(\d+)$/ ) {
-                    foreach ( $1 .. $2 ) {
-                        $irc->yield( privmsg => $chl =>
-                              &format_rule( $_, $config->{re_list}[ $_ - 1 ] )
-                        );
-                    }
-                } else {
+                      unless ( defined $rule->[RE] and $rule->[RE] =~ /$arg/i )
+                      or ( defined $rule->[MESSAGE]
+                          and $rule->[MESSAGE] =~ /$arg/i );
                     $irc->yield(
-                        privmsg => $chl => "Not listing the entire list." );
+                        privmsg => $chl => &format_rule( $num, $rule ) );
                 }
             } else {
-                $irc->yield( privmsg => $chl => "List is empty." );
+                $irc->yield(
+                    privmsg => $chl => "Not listing the entire list." );
             }
         } elsif ( $cmd eq 'nostar' ) {
             $arg = "#$arg" unless substr( $arg, 0, 1 ) eq '#';
