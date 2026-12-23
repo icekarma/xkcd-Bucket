@@ -278,22 +278,31 @@ sub irc_on_msg {
             $args{timeout} ||= 0;
             $args{message} ||= $config->{kick_msg};
             $args{chance}  ||= 100;
-            $arg = $args{re};
+            $arg = defined $args{re} ? $args{re} : '';
 
             # try to compile the remainder as a RE
-            $arg =~ s/^\s+|\s$//g;
-            eval { qr/$arg/ };
+            $arg =~ s/^\s+|\s+$//g;
+            unless ( length $arg ) {
+                $irc->yield( privmsg => $chl => "Missing regular expression!" );
+                return;
+            }
+            eval { qr/$arg/i };
             if ($@) {
-                &irc->yield( privmsg => $chl => "Failed to compile: $@" );
+                $irc->yield( privmsg => $chl => "Failed to compile: $@" );
             } else {
 
-                # RE, chls, action, args
+                # RE, chls, action, timeout, message, compiled, chance, range, continue
                 push @{ $config->{re_list} },
                   [
                     $arg,
-                    @args{
-                        qw/channel action timeout message undef chance range continue /
-                      }
+                    $args{channel},
+                    $args{action},
+                    $args{timeout},
+                    $args{message},
+                    undef,
+                    $args{chance},
+                    $args{range},
+                    $args{continue},
                   ];
                 &calculate_re;
                 &save;
@@ -303,7 +312,7 @@ sub irc_on_msg {
 
             # get the rule number
             my $number;
-            if ( $arg =~ s/^(\d+)\s+// ) {
+            if ( defined $arg and $arg =~ s/^(\d+)\s+// and $1 >= 1 ) {
                 $number = $1 - 1;
             } else {
                 $irc->yield( privmsg => $chl => "Invalid rule number!" );
@@ -312,8 +321,22 @@ sub irc_on_msg {
 
             # parse the rest of the options
             my %args = &parse_add_args($arg);
+            if ( defined $args{re} ) {
+                $args{re} =~ s/^\s+|\s+$//g;
+                if ( length $args{re} ) {
+                    eval { qr/$args{re}/i };
+                    if ($@) {
+                        $irc->yield(
+                            privmsg => $chl => "Failed to compile: $@" );
+                        return;
+                    }
+                }
+            }
 
-            if ( $config->{re_list} and $config->{re_list}[$number] ) {
+            if (    $config->{re_list}
+                and $number < @{ $config->{re_list} }
+                and $config->{re_list}[$number] )
+            {
                 $config->{re_list}[$number][CHANNEL] = $args{channel}
                   if ( exists $args{channel} );
                 $config->{re_list}[$number][ACTION] = $args{action}
@@ -328,7 +351,8 @@ sub irc_on_msg {
                   if ( exists $args{range} );
                 $config->{re_list}[$number][CONTINUE] = $args{continue}
                   if ( exists $args{continue} );
-                $config->{re_list}[$number][RE] = $args{re} if ( $args{re} );
+                $config->{re_list}[$number][RE] = $args{re}
+                  if ( defined $args{re} and length $args{re} );
                 $irc->yield( privmsg => $chl =>
                       &format_rule( $number + 1, $config->{re_list}[$number] )
                 );
