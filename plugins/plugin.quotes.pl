@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/say say_long Log Report config save post sql/;
 
 my %history;
@@ -38,7 +41,7 @@ sub commands {
             label     => 'remember',
             addressed => 1,
             operator  => 0,
-            editable  => 0,
+            editable  => 1,
             re        => qr/^remember (\S+) ([^<>]+)$/i,
             callback  => \&quote
         },
@@ -61,12 +64,20 @@ sub route {
     my ( $package, $sig, $data ) = @_;
 
     if ( $sig eq 'on_public' ) {
-        &save_history($data);
+        save_history($data);
     } elsif ( $sig eq 'say' or $sig eq 'do' ) {
-        &save_self_history( $data, $sig );
+        save_self_history( $data, $sig );
     }
 
     return 0;
+}
+
+sub _trim_history {
+    my ($chl) = @_;
+    my $max = config("history_size") || 30;
+    while ( @{ $history{$chl} } > $max ) {
+        last unless shift @{ $history{$chl} };
+    }
 }
 
 sub save_history {
@@ -75,88 +86,87 @@ sub save_history {
     $history{ $bag->{chl} } = [] unless ( exists $history{ $bag->{chl} } );
     push @{ $history{ $bag->{chl} } },
       [ $bag->{who}, $bag->{type}, $bag->{msg} ];
-
-    while ( @{ $history{ $bag->{chl} } } > &config("history_size") ) {
-        last unless shift @{ $history{ $bag->{chl} } };
-    }
+    _trim_history( $bag->{chl} );
 }
 
 sub save_self_history {
     my ( $bag, $type ) = @_;
+    $history{ $bag->{chl} } = [] unless ( exists $history{ $bag->{chl} } );
     push @{ $history{ $bag->{chl} } },
       [
-        &config("nick"), ( $type eq 'say' ? 'irc_public' : 'irc_ctcp_action' ),
+        config("nick"), ( $type eq 'say' ? 'irc_public' : 'irc_ctcp_action' ),
         $bag->{text}
       ];
+    _trim_history( $bag->{chl} );
 }
 
 sub list_protections {
     my $bag = shift;
-    my $quoteable = &config("protected_quotes") || {};
+    my $quoteable = config("protected_quotes") || {};
     if (keys %$quoteable) {
-      &say_long( $bag->{chl} => "$bag->{who}: " . join(", ", sort keys %$quoteable));
+      say_long( $bag->{chl} => "$bag->{who}: " . join(", ", sort keys %$quoteable));
     } else {
-      &say_long( $bag->{chl} => "$bag->{who}: I'm remembering everything." );
+      say_long( $bag->{chl} => "$bag->{who}: I'm remembering everything." );
     }
 }
 
 sub allow_quote {
     my $bag = shift;
-    &make_quotable( $1, 1, $bag );
+    make_quotable( $1, 1, $bag );
 }
 
 sub disallow_quote {
     my $bag = shift;
-    &make_quotable( $1, 0, $bag );
+    make_quotable( $1, 0, $bag );
 }
 
 sub make_quotable {
     my ( $target, $bit, $bag ) = @_;
 
-    my $quoteable = &config("protected_quotes") || {};
+    my $quoteable = config("protected_quotes") || {};
     if ($bit) {
         delete $quoteable->{ lc $target };
     } else {
         $quoteable->{ lc $target } = 1;
     }
-    &config( "protected_quotes", $quoteable );
-    &say( $bag->{chl} => "Okay, $bag->{who}." );
-    &Report(
+    config( "protected_quotes", $quoteable );
+    say( $bag->{chl} => "Okay, $bag->{who}." );
+    Report(
         "$bag->{who} asked to",
         ( $bit ? "unprotect" : "protect" ),
         "the '$target quotes' factoid."
     );
-    &save;
+    save();
 }
 
 sub quote {
     my $bag = shift;
     my ( $target, $re ) = ( $1, $2 );
-    if (    &config("protected_quotes")
-        and &config("protected_quotes")->{ lc $target } )
+    if (    config("protected_quotes")
+        and config("protected_quotes")->{ lc $target } )
     {
-        &say( $bag->{chl} =>
+        say( $bag->{chl} =>
               "Sorry, $bag->{who}, you can't use remember for $target quotes."
         );
         return;
     }
 
     if ( lc $target eq lc $bag->{who} ) {
-        &say( $bag->{chl} => "$bag->{who}, please don't quote yourself." );
+        say( $bag->{chl} => "$bag->{who}, please don't quote yourself." );
         return;
     }
 
     my $match;
-    foreach my $line ( reverse @{ $history{ $bag->{chl} } } ) {
-        next unless lc $line->[0] eq lc $1;
-        next unless $line->[2] =~ /\Q$2/i;
+    foreach my $line ( reverse @{ $history{ $bag->{chl} } || [] } ) {
+        next unless lc $line->[0] eq lc $target;
+        next unless defined $line->[2] and $line->[2] =~ /\Q$re\E/i;
 
         $match = $line;
         last;
     }
 
     unless ($match) {
-        &say( $bag->{chl} =>
+        say( $bag->{chl} =>
 "Sorry, $bag->{who}, I don't remember what $target said about '$re'."
         );
         return;
@@ -169,8 +179,8 @@ sub quote {
         $quote = "<$match->[0]> $match->[2]";
     }
     $quote =~ s/\$/\\\$/g;
-    &Log("Remembering '$match->[0] quotes' '<reply>' '$quote'");
-    &post(
+    Log("Remembering '$match->[0] quotes' '<reply>' '$quote'");
+    post(
         db  => 'SINGLE',
         SQL => 'select id, tidbit from bucket_facts 
                 where fact = ? and verb = "<alias>"',
@@ -192,20 +202,19 @@ sub quote {
 
 sub random_quote {
     my $bag = shift;
-    &Log("Looking up a random quote")
-    &sql(
-        "select id, fact, verb, tidbit from bucket_facts
-          where fact like '% quotes' order by rand(" . int( rand(1e6) ) . ') limit 1',
+    Log("Looking up a random quote");
+    sql(
+        "select id from bucket_facts where fact like '% quotes'",
         [],
         {
             %$bag,
-            cmd       => "fact",
+            cmd       => "fact_pick",
             orig      => $bag->{orig} || $bag->{msg},
             addressed => $bag->{addressed} || 0,
             editable  => $bag->{editable} || 0,
             op        => $bag->{op} || 0,
             type      => $bag->{type} || "irc_public",
-            db_type   => 'SINGLE',
+            db_type   => 'MULTIPLE',
         }
     );
 }

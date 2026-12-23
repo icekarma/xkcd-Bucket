@@ -1,5 +1,8 @@
 # BUCKET PLUGIN
 
+use strict;
+use warnings;
+
 use BucketBase qw/say config talking/;
 
 sub signals {
@@ -17,21 +20,21 @@ sub route {
     my ( $package, $sig, $data ) = @_;
 
     if (    $data->{msg} =~ /\bsquirrels?(?:\b|$)/i
-        and &config("squirrel_shock")
-        and rand(100) < &config("squirrel_chance")
-        and &talking( $data->{chl} ) == -1 )
+        and config("squirrel_shock")
+        and rand(100) < config("squirrel_chance")
+        and talking( $data->{chl} ) == -1 )
     {
-        &say( $data->{chl} => "SQUIRREL!" );
-        &say( $data->{chl} => "O_O" );
+        say( $data->{chl} => "SQUIRREL!" );
+        say( $data->{chl} => "O_O" );
         POE::Kernel->delay_add(
-            delayed_post => &config("squirrel_shock") / 2 => $data->{chl} =>
+            delayed_post => config("squirrel_shock") / 2 => $data->{chl} =>
               "    O_O" );
         POE::Kernel->delay_add(
-            delayed_post => &config("squirrel_shock") => $data->{chl} =>
+            delayed_post => config("squirrel_shock") => $data->{chl} =>
               "  O_O" );
 
         # and shut up for the shock time
-        &talking( $data->{chl}, time + &config("squirrel_shock") );
+        talking( $data->{chl}, time + config("squirrel_shock") );
 
         # don't process any further
         return 1;

@@ -1,0 +1,17 @@
+[Unit]
+Description=Bucket IRC bot
+After=network-online.target mariadb.service
+Wants=network-online.target
+Requires=mariadb.service
+
+[Service]
+Type=simple
+User=bucket
+Group=bucket
+WorkingDirectory=/home/bucket
+ExecStart=/home/bucket/bin/bucket.pl
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Bucket web directory cleanup task
+
+[Service]
+Type=oneshot
+User=bucket
+Group=bucket
+WorkingDirectory=/var/www/bucket.zive.ca
+ExecStart=/usr/local/bin/bucket-cleanup
