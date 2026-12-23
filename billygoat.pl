@@ -11,7 +11,6 @@ use Data::Dumper;
 $Data::Dumper::Indent = 1;
 
 use constant {
-    DEBUG           => 0,
     RE              => 0,
     CHANNEL         => 1,
     ACTION          => 2,
@@ -21,20 +20,30 @@ use constant {
     CHANCE          => 6,
     RANGE           => 7,
     CONTINUE        => 8,
-    LOG_PM          => 0,
     ECHO_PUPPETTING => 0,
     SPAM_TOLERANCE  => 5,
 };
 
 $|++;
 
-### IRC portion
-my $channel = DEBUG ? "#debugchan" : "#controlchan";
-my $nick    = DEBUG ? "debugnick" : "realnick";
-my $pass    = "sekret";
-my ($irc)   = POE::Component::IRC::State->spawn();
-my $configfile = "/path/to/config/billygoat.yml";
+### Configuration & IRC setup
+my $configfile = shift || "/home/billygoat/etc/billygoat.yml";
 my $config     = LoadFile($configfile);
+
+sub DEBUG {
+    return $config->{debug} ? 1 : 0;
+}
+
+my $channel =
+  DEBUG()
+  ? ( $config->{debug_channel} || "#debugchan" )
+  : ( $config->{control_channel} || "#billygoat" );
+my $nick =
+  DEBUG()
+  ? ( $config->{debug_nick} || "debuggoat" )
+  : ( $config->{nick} || "Billygoat" );
+my $pass  = defined $config->{password} ? $config->{password} : "";
+my ($irc) = POE::Component::IRC::State->spawn();
 my %topics     = ( lc $channel => 1 );
 my %stopword;
 my $last_timer;
@@ -56,8 +65,10 @@ foreach my $rule ( @{ $config->{re_list} || [] } ) {
 
 &calculate_re;
 
-$irc->plugin_add( 'NickServID',
-    POE::Component::IRC::Plugin::NickServID->new( Password => $pass ) );
+if ( length $pass ) {
+    $irc->plugin_add( 'NickServID',
+        POE::Component::IRC::Plugin::NickServID->new( Password => $pass ) );
+}
 
 POE::Session->create(
     inline_states => {
@@ -114,10 +125,15 @@ sub irc_start {
 
     $irc->yield(
         connect => {
-            Nick     => $nick,
-            Username => $nick,
-            Ircname  => "BotBot, maintained by someone",
-            Server   => "irc.foonetic.net",
+            Nick      => $nick,
+            Username  => $config->{username} || $nick,
+            Ircname   => $config->{irc_name} || "Billygoat",
+            Server    => $config->{server} || "irc.foonetic.net",
+            Port      => $config->{port} || 6667,
+            Password  => $config->{server_pass} || "",
+            UseSSL    => $config->{ssl} || 0,
+            useipv6   => $config->{ipv6} || 0,
+            LocalAddr => $config->{local_address},
         }
     );
 }
@@ -239,15 +255,21 @@ sub irc_on_notice {
 
     Log("Notice from $who: $msg");
 
-    if (    $who eq 'NickServ'
-        and $msg =~
-        /now identified for|Password accepted|(?:isn't|is not a) registered/ )
-    {
-        $irc->yield( mode => $nick => "-x+B" );
+    my $ns_nick = $config->{nickserv_nick} || 'NickServ';
+    my $ns_re   = $config->{nickserv_msg}
+      ? $config->{nickserv_msg}
+      : qr/now identified for|Password accepted|(?:isn't|is not a) registered|You are now identified/;
+
+    if ( lc $who eq lc $ns_nick and $msg =~ $ns_re ) {
+        my $umode = defined $config->{user_mode} ? $config->{user_mode} : "+B";
+        $irc->yield( mode => $nick => $umode ) if length $umode;
+        unless ( $config->{hide_hostmask} ) {
+            $irc->yield( mode => $nick => "-x" );
+        }
         $irc->yield( join => $channel );
-        unless (DEBUG) {
+        unless ( DEBUG() ) {
             Log("Autojoining channels");
-            foreach ( keys %{ $config->{autojoin} } ) {
+            foreach ( keys %{ $config->{autojoin} || {} } ) {
                 $irc->yield( join => $_ );
                 Log("... $_");
             }
@@ -271,7 +293,7 @@ sub irc_on_msg {
     $chl = $chl->[0];
     my $msg = $_[ARG2];
 
-    Log("private: $who ($chl): $msg") if LOG_PM;
+    Log("private: $who ($chl): $msg") if $config->{log_pm};
     if (   $irc->is_channel_operator( $channel, $who )
         or $irc->is_channel_owner( $channel, $who )
         or $irc->is_channel_admin( $channel, $who ) )
@@ -622,9 +644,25 @@ sub irc_on_msg {
 
 sub irc_on_connect {
     Log("Connected...");
-    Log("Identifying...");
-    $irc->yield( privmsg => nickserv => "identify $pass" );
-    $irc->yield( mode    => $nick    => "+B" );
+    my $ident =
+      exists $config->{identify_before_autojoin}
+      ? $config->{identify_before_autojoin}
+      : ( length $pass ? 1 : 0 );
+    if ( $ident and length $pass ) {
+        Log("Identifying...");
+        my $ns_nick = $config->{nickserv_nick} || 'NickServ';
+        $irc->yield( privmsg => $ns_nick => "identify $pass" );
+    } else {
+        Log("Skipping identify...");
+        my $umode = defined $config->{user_mode} ? $config->{user_mode} : "+B";
+        $irc->yield( mode => $nick => $umode ) if length $umode;
+        $irc->yield( join => $channel );
+        unless ( DEBUG() ) {
+            foreach ( keys %{ $config->{autojoin} || {} } ) {
+                $irc->yield( join => $_ );
+            }
+        }
+    }
     Log("Done.");
 }
 
