@@ -38,6 +38,7 @@ my $config     = LoadFile($configfile);
 my %topics     = ( $channel => 1 );
 my %stopword;
 my $last_timer;
+my $last_timer_chl;
 my $last_expire;
 my %kicks;
 my %spam_counter;
@@ -124,19 +125,18 @@ sub irc_start {
 sub irc_on_banlist {
     my ( $chan, $ban, $who, $when ) = split ' ', $_[ARG1];
     push @banlist, { chan => $chan, ban => $ban, who => $who, when => $when };
-    if ( $who eq $nick ) {
-        $irc->delay( [ mode => $chan, "-b", $ban ], 30 );
-    }
 }
 
 sub irc_on_chanmode {
     my ($who) = split /!/, $_[ARG0];
     my ( $chan, $mode, $mask ) = @_[ ARG1, ARG2, ARG3 ];
-    if ( $mode eq '+b' ) {
+    if ( $mode eq '+b' and defined $mask ) {
         push @banlist,
           { chan => $chan, ban => $mask, who => $who, when => time };
-    } elsif ( $mode eq '-b' ) {
-        @banlist = grep { $_->{ban} ne $mask } @banlist;
+    } elsif ( $mode eq '-b' and defined $mask ) {
+        @banlist =
+          grep { !( lc $_->{chan} eq lc $chan and $_->{ban} eq $mask ) }
+          @banlist;
     }
 }
 
@@ -729,13 +729,15 @@ sub act {
                 &ban( $chl, $userhost );
                 &kick( $chl, $who, $re->[MESSAGE] );
             } elsif ( $re->[ACTION] eq 'knockout' ) {
-                Log("koing ($chl) $userhost, $re->[MESSAGE] for $timeout");
-                &ban( $chl, $userhost, $timeout );
+                my $ban_time = $timeout || $config->{timeout} || 300;
+                Log("koing ($chl) $userhost, $re->[MESSAGE] for $ban_time");
+                &ban( $chl, $userhost, $ban_time );
                 &kick( $chl, $who, $re->[MESSAGE] );
             } elsif ( $re->[ACTION] eq 'shutup' ) {
-                Log( "shutting up ($chl) $userhost, $re->[MESSAGE] for $timeout"
+                my $ban_time = $timeout || $config->{timeout} || 300;
+                Log( "shutting up ($chl) $userhost, $re->[MESSAGE] for $ban_time"
                 );
-                &ban( $chl, "~q:$userhost", $timeout );
+                &ban( $chl, "~q:$userhost", $ban_time );
                 if ( $re->[MESSAGE] ) {
                     $irc->yield( privmsg => $chl => $re->[MESSAGE] );
                 }
@@ -956,9 +958,11 @@ sub mode {
 sub ban {
     my ( $chl, $mask, $timeout ) = @_;
     $irc->yield( mode => $chl, "+b", $mask );
-    $timeout ||= 300;    # default timeout is 5 minutes if it's not specified
-    $last_timer = $irc->delay( [ mode => $chl, "-b", $mask ], $timeout );
-    $last_expire = time + $timeout;
+    if ( defined $timeout and $timeout > 0 ) {
+        $last_timer     = $irc->delay( [ mode => $chl, "-b", $mask ], $timeout );
+        $last_timer_chl = lc $chl;
+        $last_expire    = time + $timeout;
+    }
 }
 
 sub kick {
