@@ -46,8 +46,12 @@ my @banlist;
 
 # set up defaults
 $config->{kick_msg} ||= "kicked";
-$config->{action}   ||= "ko";
+$config->{action} = &normalize_action( $config->{action} || "knockout" );
 $config->{channels} ||= "*";
+foreach my $rule ( @{ $config->{re_list} || [] } ) {
+    $rule->[ACTION] = &normalize_action( $rule->[ACTION] )
+      if defined $rule->[ACTION];
+}
 
 &calculate_re;
 
@@ -831,6 +835,28 @@ sub format_rule {
         ( $rule->[CONTINUE] ? "-cont" : "" ),
         $rule->[RE]
     );
+}
+
+sub normalize_action {
+    my ($act) = @_;
+    return "knockout" unless defined $act;
+    my %map = (
+        kb       => "kickban",
+        kickban  => "kickban",
+        ko       => "knockout",
+        kn       => "knockout",
+        knockout => "knockout",
+        shush    => "shutup",
+        shutup   => "shutup",
+        k        => "kick",
+        kick     => "kick",
+        s        => "say",
+        say      => "say",
+        spam     => "spam",
+        d        => "do",
+        do       => "do",
+    );
+    return $map{ lc $act } || lc $act;
 }
 
 sub parse_add_args {
